@@ -1,0 +1,38 @@
+{
+  "model_version": "isoforest-v1.3-artifact",
+  "feature_schema_version": "2026.3",
+  "feature_names": [
+    "amount",
+    "amount_to_median_ratio",
+    "amount_mad_zscore",
+    "rolling_count_24h",
+    "rolling_amount_24h",
+    "rolling_count_7d",
+    "rolling_amount_7d",
+    "rolling_count_30d",
+    "rolling_amount_30d",
+    "unique_counterparties_30d",
+    "new_counterparties_ratio_30d",
+    "velocity_txns_per_day",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week",
+    "inflow_outflow_ratio",
+    "is_cross_border",
+    "cash_txn_ratio_30d",
+    "channel_diversity_30d",
+    "dormancy_gap_days"
+  ],
+  "n_samples": 88,
+  "n_estimators": 150,
+  "contamination": 0.05,
+  "random_state": 42,
+  "model_hash": "857806f6fed9145a8ac2311bcdc9c85299d8eed886c51fb2900f3c8128c750ab",
+  "trained_at": "2026-12-10T17:51:07.177644+00:00",
+  "validation_meta": {
+    "valid_count": 88,
+    "skipped_invalid_timestamp": 0,
+    "skipped_duplicates": 0,
+    "skipped_non_settled": 0
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "alert_id": "ALERT_8942",
+  "customer_id": "CUST_1002",
+  "customer_name": "Priya Sharma",
+  "account_type": "savings",
+  "customer_profile": "Retail Trader",
+  "alert_type": "Structuring",
+  "transactions": {
+    "transaction_count": 8,
+    "total_amount": 7800000,
+    "time_window_days": 3,
+    "destination_country": "IN",
+    "reporting_threshold": 1000000,
+    "min_transaction_amount": 950000,
+    "max_transaction_amount": 990000
+  },
+  "customer_financials": {
+    "declared_monthly_income": 80000,
+    "avg_monthly_deposits_12m": 75000,
+    "historical_baseline_txn_count": 5
+  },
+  "pattern": "repetitive high-value deposits and transfers just below the 10 lakh statutory reporting threshold"
+}

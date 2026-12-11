@@ -1,0 +1,21 @@
+{
+  "alert_id": "ALERT_9410",
+  "customer_id": "CUST_1001",
+  "customer_name": "Arjun Malhotra",
+  "account_type": "current",
+  "customer_profile": "Student",
+  "alert_type": "Circular Funds Flow",
+  "transactions": {
+    "transaction_count": 6,
+    "total_amount": 5400000,
+    "time_window_days": 2,
+    "destination_country": "UAE",
+    "reporting_threshold": 1000000
+  },
+  "customer_financials": {
+    "declared_monthly_income": 50000,
+    "avg_monthly_deposits_12m": 35000,
+    "historical_baseline_txn_count": 3
+  },
+  "pattern": "round-tripping funds routed through multiple shell intermediary accounts returning to originator"
+}

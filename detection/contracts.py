@@ -21,12 +21,24 @@ class Severity(str, Enum):
     CRITICAL = "CRITICAL"
 
 
+class FindingType(str, Enum):
+    STATUTORY_REPORTING_CONDITION = "STATUTORY_REPORTING_CONDITION"
+    MONITORING_ALERT = "MONITORING_ALERT"
+    INVESTIGATION_REQUIRED = "INVESTIGATION_REQUIRED"
+    KYC_REVIEW = "KYC_REVIEW"
+    SANCTIONS_REVIEW = "SANCTIONS_REVIEW"
+    INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
 class PolicyAction(str, Enum):
     NO_ADDITIONAL_REVIEW_TRIGGERED = "NO_ADDITIONAL_REVIEW_TRIGGERED"
     ANALYST_REVIEW_REQUIRED = "ANALYST_REVIEW_REQUIRED"
+    MANUAL_REVIEW_REQUIRED = "MANUAL_REVIEW_REQUIRED"
     ENHANCED_REVIEW_REQUIRED = "ENHANCED_REVIEW_REQUIRED"
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
     ANALYSIS_INCOMPLETE = "ANALYSIS_INCOMPLETE"
+    ANALYSIS_FAILED = "ANALYSIS_FAILED"
     SAR_DRAFT_ELIGIBLE = "SAR_DRAFT_ELIGIBLE"
 
 
@@ -35,8 +47,10 @@ class TransactionEvidence(BaseModel):
 
     txn_id: str
     amount: float
-    timestamp: str
+    timestamp: str | None = None
     txn_type: str = "debit"
+    currency: str = "INR"
+    status: str = "SETTLED"
     source_account: str | None = None
     destination_account: str | None = None
     country: str | None = None
@@ -53,6 +67,7 @@ class DetectionFinding(BaseModel):
     detector_version: str
     finding_code: str
     typology: str
+    finding_type: FindingType = FindingType.MONITORING_ALERT
     severity: Severity
     score: float = Field(ge=0.0, le=1.0, description="Normalized score between 0.0 and 1.0")
     raw_score: float | None = None
@@ -95,6 +110,7 @@ class AnalysisSnapshot(BaseModel):
     transaction_count: int = 0
     transactions: list[dict[str, Any]] = Field(default_factory=list)
     customer_profile: dict[str, Any] = Field(default_factory=dict)
+    data_quality: dict[str, Any] = Field(default_factory=dict)
     snapshot_hash: str = ""
 
 
@@ -107,7 +123,8 @@ class CompositeScoreResult(BaseModel):
     overall_status: DetectorStatus
     data_quality_warnings: list[str] = Field(default_factory=list)
     reason_codes: list[str] = Field(default_factory=list)
-    config_version: str = "1.0.0"
+    correlation_adjustments: list[str] = Field(default_factory=list)
+    config_version: str = "2.0.0"
     config_hash: str = ""
 
 
@@ -118,7 +135,7 @@ class PolicyDecision(BaseModel):
     is_sar_draft_eligible: bool
     requires_analyst_review: bool
     escalation_level: str
-    policy_version: str = "1.0.0"
+    policy_version: str = "2.0.0"
     rationale: list[str] = Field(default_factory=list)
 
 
@@ -136,6 +153,8 @@ class AnalysisRunRecord(BaseModel):
     snapshot_hash: str
     rules_version: str
     rules_hash: str
+    feature_schema_version: str = ""
+    model_versions: dict[str, Any] = Field(default_factory=dict)
     composite_score: float
     risk_tier: str
     policy_action: PolicyAction
@@ -143,3 +162,5 @@ class AnalysisRunRecord(BaseModel):
     detector_results: dict[str, Any]
     findings: list[DetectionFinding]
     warnings: list[str] = Field(default_factory=list)
+    data_completeness: dict[str, Any] = Field(default_factory=dict)
+    flow_matching: dict[str, Any] = Field(default_factory=dict)

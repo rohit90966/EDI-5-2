@@ -63,7 +63,6 @@ async function reviewCase(id, decision, comment, narrative) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      analyst_id: sessionStorage.getItem("username") || "analyst",
       decision,
       comment,
       edited_narrative: narrative,
@@ -91,6 +90,62 @@ async function verifyLedger() {
   return apiFetch("/audit/ledger/verify", { method: "GET" });
 }
 
+async function listCustomers(search = "", limit = 100) {
+  const qs = new URLSearchParams();
+  if (search) qs.set("search", search);
+  qs.set("limit", String(limit));
+  return apiFetch(`/customers?${qs.toString()}`, { method: "GET" });
+}
+
+async function getCustomerReadiness(customerId, lookbackDays = 365) {
+  return apiFetch(`/customers/${encodeURIComponent(customerId)}/readiness?lookback_days=${lookbackDays}`, { method: "GET" });
+}
+
+async function listAlerts(status = null) {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiFetch(`/alerts${qs}`, { method: "GET" });
+}
+
+async function createInvestigation(payload) {
+  return apiFetch("/investigations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function getInvestigation(investigationId) {
+  return apiFetch(`/investigations/${encodeURIComponent(investigationId)}`, { method: "GET" });
+}
+
+async function getInvestigationGraph(investigationId) {
+  return apiFetch(`/investigations/${encodeURIComponent(investigationId)}/graph`, { method: "GET" });
+}
+
+async function listDemoScenarios() {
+  return apiFetch("/demo/scenarios", { method: "GET" });
+}
+
+async function runDemoScenario(scenarioId, lookbackDays = 365) {
+  return apiFetch(`/demo/scenarios/${encodeURIComponent(scenarioId)}/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lookback_days: lookbackDays }),
+  });
+}
+
+async function evaluateDemoScenarios() {
+  return apiFetch("/demo/evaluate", { method: "POST" });
+}
+
+async function resetDemoScenarios() {
+  return apiFetch("/demo/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+}
+
 export {
   API_BASE,
   getToken,
@@ -104,4 +159,14 @@ export {
   exportPDF,
   getAnalysisRuns,
   verifyLedger,
+  listCustomers,
+  getCustomerReadiness,
+  listAlerts,
+  createInvestigation,
+  getInvestigation,
+  getInvestigationGraph,
+  listDemoScenarios,
+  runDemoScenario,
+  evaluateDemoScenarios,
+  resetDemoScenarios,
 };

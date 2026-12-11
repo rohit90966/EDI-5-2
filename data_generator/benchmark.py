@@ -106,28 +106,45 @@ class BenchmarkRunner:
             for tid in f.evidence_txns:
                 graph_score_map[tid] = max(graph_score_map.get(tid, 0.0), f.score)
 
-        # 3. Rules scores (per transaction evaluation)
+        # 3. Rules scores (via real RulesEngineDetector grouped by account_id)
         rules_score_map: dict[str, float] = {}
+        txns_by_acc: dict[str, list[dict[str, Any]]] = {}
         for txn in transactions:
-            tid = txn["txn_id"]
-            amt = float(txn.get("amount", 0.0))
-            country = str(txn.get("country", "IN"))
-            # High amount or high-risk jurisdiction flags
-            is_rule_flag = (amt >= 1000000.0) or (country in ["UAE", "CAYMAN", "PANAMA"])
-            rules_score_map[tid] = 0.90 if is_rule_flag else 0.05
+            acc = str(txn.get("account_id") or txn.get("from_account_id") or "UNKNOWN")
+            txns_by_acc.setdefault(acc, []).append(txn)
+
+        for acc, acc_txns in txns_by_acc.items():
+            prior_acc = [t for t in (historical_context or []) if str(t.get("account_id") or "") == acc]
+            rule_alert = {
+                "alert_id": f"BENCH_{acc}",
+                "customer_id": f"CUST_{acc}",
+                "account_id": acc,
+                "raw_transactions": acc_txns,
+                "enrichment": {
+                    "customer_accounts": [{"account_id": acc, "account_type": "SAVINGS"}],
+                    "transactions": prior_acc + acc_txns,
+                },
+            }
+            res_rules = self.rules_detector.analyze(rule_alert)
+            base_acc_score = float(res_rules.normalized_score or 0.0)
+            for t in acc_txns:
+                rules_score_map[t["txn_id"]] = min(rules_score_map.get(t["txn_id"], 0.0), base_acc_score) if t["txn_id"] in rules_score_map else base_acc_score
+            for f in res_rules.findings:
+                for tid in f.evidence_txns:
+                    rules_score_map[tid] = max(rules_score_map.get(tid, 0.0), f.score)
 
         scores_rules: list[float] = []
         scores_anomaly: list[float] = []
         scores_graph: list[float] = []
         scores_hybrid: list[float] = []
 
-        w_r, w_a, w_g = 0.35, 0.35, 0.30
+        w_r, w_a, w_g = 0.35, 0.25, 0.40
 
         for txn in transactions:
             tid = txn["txn_id"]
-            s_r = rules_score_map.get(tid, 0.05)
+            s_r = rules_score_map.get(tid, 0.0)
             s_a = anomaly_score_map.get(tid, 0.02)
-            s_g = graph_score_map.get(tid, 0.01)
+            s_g = graph_score_map.get(tid, 0.0)
 
             scores_rules.append(s_r)
             scores_anomaly.append(s_a)

@@ -7,8 +7,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import ollama
-
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -59,14 +57,14 @@ def build_token_report(alert: dict[str, Any], model_name: str | None = None) -> 
     system_prompt = prompt_payload["system_prompt"]
     user_prompt = prompt_payload["user_prompt"]
 
-    response = ollama.chat(
-        model=prompt_payload.get("model_name", service.model_name),
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        options=prompt_payload.get("model_options", {}),
+    raw = service._chat_with_fallback(
+        model_name=prompt_payload.get("model_name", service.model_name),
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        model_options=prompt_payload.get("model_options", {}),
     )
+    raw_response = raw.get("raw_response", {})
+    usage = raw_response.get("usage", {})
 
     report = {
         "status": "OK",
@@ -79,9 +77,10 @@ def build_token_report(alert: dict[str, Any], model_name: str | None = None) -> 
             "system_prompt_tokens_estimate": approx_token_count(system_prompt),
             "user_prompt_tokens_estimate": approx_token_count(user_prompt),
             "llm_input_tokens_estimate": approx_token_count(system_prompt) + approx_token_count(user_prompt),
-            "ollama_prompt_eval_count": response.get("prompt_eval_count"),
-            "ollama_eval_count": response.get("eval_count"),
-            "token_count_method": "regex_estimate_plus_ollama_runtime_counts",
+            "groq_prompt_tokens": usage.get("prompt_tokens"),
+            "groq_completion_tokens": usage.get("completion_tokens"),
+            "groq_total_tokens": usage.get("total_tokens"),
+            "token_count_method": "regex_estimate_plus_groq_runtime_counts",
         },
         "query_preview": query[:500],
         "retrieved_document_count": len(documents),
@@ -91,9 +90,9 @@ def build_token_report(alert: dict[str, Any], model_name: str | None = None) -> 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Calculate LLM token usage for SAR prompt flow without changing pipeline code.")
+    parser = argparse.ArgumentParser(description="Calculate LLM token usage for SAR prompt flow via Groq.")
     parser.add_argument("--alert", type=str, default=str(DEFAULT_ALERT_PATH), help="Path to alert JSON file")
-    parser.add_argument("--model", type=str, default=None, help="Optional model override (for example: mistral:7b)")
+    parser.add_argument("--model", type=str, default=None, help="Optional model override (for example: openai/gpt-oss-120b)")
     parser.add_argument("--out", type=str, default=None, help="Optional output JSON path")
     args = parser.parse_args()
 

@@ -156,8 +156,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app_module.app)
 
 
-def auth_header(client: TestClient) -> dict[str, str]:
-    login = client.post("/login", json={"username": "analyst", "password": "password123"})
+def auth_header(client: TestClient, username: str = "analyst", password: str = "password123") -> dict[str, str]:
+    login = client.post("/login", json={"username": username, "password": password})
     token = login.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -227,9 +227,22 @@ def test_review_with_comment_returns_200(client: TestClient) -> None:
     create = client.post("/cases", headers=auth_header(client), json=sample_alert())
     case_id = create.json()["case_id"]
 
+    # Analyst cannot perform final SAR approval (403); Manager approval succeeds (200)
+    forbidden = client.post(
+        f"/cases/{case_id}/review",
+        headers=auth_header(client, "analyst"),
+        json={
+            "analyst_id": "ANALYST_001",
+            "decision": "APPROVE",
+            "comment": "Attempt by analyst",
+            "edited_narrative": "Updated narrative.",
+        },
+    )
+    assert forbidden.status_code == 403
+
     review = client.post(
         f"/cases/{case_id}/review",
-        headers=auth_header(client),
+        headers=auth_header(client, "manager"),
         json={
             "analyst_id": "ANALYST_001",
             "decision": "APPROVE",
@@ -244,6 +257,7 @@ def test_export_pdf_returns_pdf_content_type(client: TestClient) -> None:
     create = client.post("/cases", headers=auth_header(client), json=sample_alert())
     case_id = create.json()["case_id"]
 
-    response = client.get(f"/cases/{case_id}/export/pdf", headers=auth_header(client))
+    assert client.get(f"/cases/{case_id}/export/pdf", headers=auth_header(client, "analyst")).status_code == 403
+    response = client.get(f"/cases/{case_id}/export/pdf", headers=auth_header(client, "manager"))
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/pdf")

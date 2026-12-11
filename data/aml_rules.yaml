@@ -1,233 +1,1139 @@
-version: 1
+version: 4
+effective_date: "2026-12-10"
+review_date: "2027-06-10"
+jurisdiction: "IN"
+jurisdiction_risk_version: "jurisdiction-risk-v2026.10"
 
 defaults:
   expected_profile_max: 1000000
 
 thresholds:
+  # ── Statutory Indian Reporting Thresholds (PML Maintenance of Records Rules, 2005 Rule 3(1)) ──
+  ctr_statutory_inr: 1000000        # Rule 3(1)(A) & (B): Cash > INR 10 Lakh (CTR)
+  cbwtr_statutory_inr: 500000       # Rule 3(1)(E): Cross-border wire > INR 5 Lakh (CBWTR)
+  pan_cash_threshold_inr: 50000     # Income-tax Rules, 1962 Rule 114B: PAN required for cash > INR 50,000/day
+
+  # ── Configurable Internal Monitoring Controls (NOT statutory mandates; require bank calibration) ──
   structuring_txn_count: 20
   velocity_per_day: 5
   reporting_threshold: 1000000
+  cash_threshold: 50000
   large_amount: 1000000
   rapid_movement_days: 3
+  income_multiple_limit: 5.0
+  business_income_multiple_limit: 15.0
+  turnover_balance_ratio: 10.0
+  dormancy_days: 90
+  new_account_days: 90
+  tbml_invoice_variance_pct: 20.0
+
+# FATF High-Risk Jurisdictions Subject to a Call for Action ("Black List" - 30 Oct 2026)
+# Source: https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/Call-for-action-october-2026.html
+high_risk_countries:
+  - IRAN
+  - IR
+  - NORTH KOREA
+  - KP
+  - DPRK
+  - MYANMAR
+  - MM
+
+# FATF Jurisdictions Under Increased Monitoring ("Grey List" - 30 Oct 2026, 18 jurisdictions)
+# Source: https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/Increased-monitoring-october-2026.html
+grey_list_countries:
+  - ANGOLA
+  - AO
+  - BOLIVIA
+  - BO
+  - BOSNIA AND HERZEGOVINA
+  - BOSNIA
+  - BA
+  - CAMEROON
+  - CM
+  - HAITI
+  - HT
+  - IRAQ
+  - IQ
+  - KENYA
+  - KE
+  - KUWAIT
+  - KW
+  - LAO PDR
+  - LAOS
+  - LA
+  - LEBANON
+  - LB
+  - NEPAL
+  - NP
+  - PAPUA NEW GUINEA
+  - PG
+  - SOUTH SUDAN
+  - SS
+  - SYRIA
+  - SY
+  - VENEZUELA
+  - VE
+  - VIETNAM
+  - VN
+  - VIRGIN ISLANDS (UK)
+  - BVI
+  - BRITISH VIRGIN ISLANDS
+  - VG
+  - YEMEN
+  - YE
+
+# Internal Offshore / Transit Corridor Policy (Separate from FATF Call for Action)
+offshore_corridor_countries:
+  - UAE
+  - AE
+  - UNITED ARAB EMIRATES
+  - CAYMAN
+  - KY
+  - CAYMAN ISLANDS
+  - PANAMA
+  - PA
+  - BAHAMAS
+  - BS
+  - SEYCHELLES
+  - SC
+  - MAURITIUS
+  - MU
+  - VANUATU
+  - VU
 
 profile_max_amounts:
   Retail business owner: 2000000
+  Business: 2500000
+  Corporate: 5000000
   Salaried employee: 500000
+  Software Engineer: 1000000
+  Freelance Designer: 500000
   Student: 100000
   Retired: 300000
 
-high_risk_countries:
-  - UAE
-  - CAYMAN
-  - PANAMA
-  - BAHAMAS
-  - SEYCHELLES
-  - MAURITIUS
-  - VANUATU
-  - MYANMAR
-  - IRAN
-  - NORTH KOREA
-
 rules:
+  # ── STATUTORY REPORTING CONDITIONS (Separate from AML Suspicion Risk Score) ──
+  - id: AML-CBWTR
+    name: Cross-Border Wire Above Statutory CBWTR Reporting Threshold
+    category: STATUTORY_REPORTING
+    finding_type: STATUTORY_REPORTING_CONDITION
+    jurisdiction: IN
+    source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(E) & Rule 8
+    source_reference: Rule 3(1)(E) - CBWTR > INR 5 Lakh (INR equivalent)
+    statutory_vs_configurable: STATUTORY
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.max_cross_border_wire_inr]
+    lookback_window: 30
+    severity: LOW
+    threshold_metadata:
+      classification: STATUTORY
+      source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(E)
+      rationale: Statutory threshold requiring monthly CBWTR filing to FIU-IND by 15th of succeeding month (not proof of ML)
+      unit: amount
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2005-07-01"
+      calibration_status: STATUTORY_MANDATE
+    legitimate_explanations:
+      - Routine international trade settlement, tuition, or documented remittance above INR 5 Lakh
+    conditions:
+      - type: gt
+        path: derived.max_cross_border_wire_inr
+        value_ref: thresholds.cbwtr_statutory_inr
+    confidence: 0.95
+    observation_template: "Cross-border wire of INR {derived.max_cross_border_wire_inr} equivalent exceeds statutory INR 5,00,000 CBWTR reporting threshold"
+    audit_reason:
+      why_flagged_template: "Cross-border wire (INR {derived.max_cross_border_wire_inr} equivalent) exceeds statutory INR 5,00,000 CBWTR reporting limit (reporting obligation only, not suspicion)"
+      regulation: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(E) - CBWTR
+      threshold_ref: thresholds.cbwtr_statutory_inr
+      actual_value_ref: derived.max_cross_border_wire_inr
+
+  - id: AML-S03
+    name: Single Cash Transaction Above Statutory CTR Limit
+    category: CASH
+    finding_type: STATUTORY_REPORTING_CONDITION
+    jurisdiction: IN
+    source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(A) & Rule 8
+    source_reference: Rule 3(1)(A) - Cash > INR 10 Lakh
+    statutory_vs_configurable: STATUTORY
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.max_cash_single_inr]
+    lookback_window: 30
+    severity: LOW
+    threshold_metadata:
+      classification: STATUTORY
+      source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(A)
+      rationale: Statutory Cash Transaction Report (CTR) filing threshold to FIU-IND by 15th of succeeding month
+      unit: amount
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2005-07-01"
+      calibration_status: STATUTORY_MANDATE
+    legitimate_explanations:
+      - Cash-intensive retail or agricultural business depositing verified daily sales
+    conditions:
+      - type: gt
+        path: derived.max_cash_single_inr
+        value_ref: thresholds.ctr_statutory_inr
+    confidence: 0.95
+    observation_template: "Single cash transaction of INR {derived.max_cash_single_inr} equivalent exceeds statutory INR 10,00,000 CTR limit"
+    audit_reason:
+      why_flagged_template: "Single cash transaction exceeds statutory INR 10 Lakh threshold under PML Rules 2005 Rule 3(1)(A) (CTR obligation)"
+      regulation: PML Rules 2005 Rule 3(1)(A) - Cash Transaction Report (CTR)
+      threshold_ref: thresholds.ctr_statutory_inr
+      actual_value_ref: derived.max_cash_single_inr
+
+  - id: AML-H01
+    name: Integrally Connected Monthly Cash Transactions Exceeding INR 10L
+    category: CASH
+    finding_type: STATUTORY_REPORTING_CONDITION
+    jurisdiction: IN
+    source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(B) & Rule 8
+    source_reference: Rule 3(1)(B) - Series of Integrally Connected Cash Transactions > INR 10 Lakh in a Month
+    statutory_vs_configurable: STATUTORY
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.connected_monthly_cash_total_inr, derived.connected_cash_evidence]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: STATUTORY
+      source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(B)
+      rationale: Statutory CTR condition only when series of cash transactions in a month are integrally connected (same account/counterparty/purpose) and exceed INR 10 Lakh
+      unit: amount
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2005-07-01"
+      calibration_status: STATUTORY_MANDATE
+    legitimate_explanations:
+      - Retail cash business depositing daily cash receipts into its operating account
+    conditions:
+      - type: eq
+        path: derived.connected_cash_evidence
+        value: true
+      - type: gt
+        path: derived.connected_monthly_cash_total_inr
+        value_ref: thresholds.ctr_statutory_inr
+    confidence: 0.90
+    observation_template: "{derived.connected_cash_txn_count} integrally connected cash transactions in a 30-day window aggregated INR {derived.connected_monthly_cash_total_inr} (> INR 10L statutory CTR limit)"
+    audit_reason:
+      why_flagged_template: "Integrally connected cash transactions exceed INR 10 Lakh statutory CTR limit under Rule 3(1)(B)"
+      regulation: PML Rules 2005 Rule 3(1)(B) - Integrally Connected Cash Transactions
+      threshold_ref: thresholds.ctr_statutory_inr
+      actual_value_ref: derived.connected_monthly_cash_total_inr
+
+  # ── CATEGORY 1: SINGLE-TRANSACTION RED FLAGS ────────────────────────────────
+  - id: AML-S01
+    name: Single Transaction Materially Exceeds Declared Income Standing
+    category: SINGLE_TXN
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: RBI Commercial Banks KYC Directions 2025 (Ongoing Due Diligence); PML Rules 2005 Rule 3(1)(D)
+    source_reference: Ongoing Due Diligence - Profile Consistency
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.has_declared_income, derived.max_single_income_multiple, derived.max_single_amount_inr]
+    lookback_window: 365
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI Commercial Banks KYC Directions 2025 (Ongoing Due Diligence)
+      rationale: Configurable income-multiple floor (5x Individual, 15x Business) + INR 2,00,000 materiality floor; skipped when declared income is missing
+      unit: multiple
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Property sale proceeds, inheritance, annual bonus, or documented corporate settlement
+    conditions:
+      - type: eq
+        path: derived.has_declared_income
+        value: true
+      - type: gt
+        path: derived.max_single_income_multiple
+        value_ref: derived.segment_income_multiple_limit
+      - type: ge
+        path: derived.max_single_amount_inr
+        value: 200000
+    confidence: 0.86
+    observation_template: "Single transaction of INR {derived.max_single_amount_inr} equivalent is {derived.max_single_income_multiple}x declared monthly income"
+    audit_reason:
+      why_flagged_template: "Single transaction ({derived.max_single_income_multiple}x monthly income) materially exceeds {derived.segment_income_multiple_limit}x segment limit"
+      regulation: RBI KYC Directions 2025 - Transaction Consistency With Financial Standing
+      threshold_ref: derived.segment_income_multiple_limit
+      actual_value_ref: derived.max_single_income_multiple
+
+  - id: AML-S02
+    name: Cross-Border Wire Above CBWTR Limit With Profile Mismatch
+    category: SINGLE_TXN
+    finding_type: INVESTIGATION_REQUIRED
+    jurisdiction: IN
+    source: PML (Maintenance of Records) Rules, 2005 Rule 3(1)(E) & Rule 3(1)(D); RBI KYC Directions 2025
+    source_reference: Rule 3(1)(E) Threshold + Rule 3(1)(D) Profile Discrepancy
+    statutory_vs_configurable: STATUTORY_THRESHOLD_WITH_PROFILE_CONTEXT
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.has_declared_income, derived.max_foreign_wire_inr, derived.is_foreign_destination, derived.max_single_income_multiple]
+    lookback_window: 365
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: PML Rules 2005 Rule 3(1)(E) combined with RBI KYC Ongoing Due Diligence
+      rationale: Escalates CBWTR-eligible transfer (> INR 5L) for investigation only when it also exceeds 3x declared monthly income
+      unit: amount
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Overseas university tuition, documented medical treatment, or verified B2B import invoice
+    conditions:
+      - type: eq
+        path: derived.has_declared_income
+        value: true
+      - type: eq
+        path: derived.is_foreign_destination
+        value: true
+      - type: gt
+        path: derived.max_foreign_wire_inr
+        value_ref: thresholds.cbwtr_statutory_inr
+      - type: gt
+        path: derived.max_single_income_multiple
+        value: 3.0
+    confidence: 0.85
+    observation_template: "Cross-border wire of INR {derived.max_foreign_wire_inr} equivalent to {derived.destination} exceeds INR 5L CBWTR limit and customer income profile ({derived.max_single_income_multiple}x)"
+    audit_reason:
+      why_flagged_template: "Cross-border wire (INR {derived.max_foreign_wire_inr}) exceeds INR 5,00,000 CBWTR threshold AND customer income standing"
+      regulation: PML Rules 2005 Rule 3(1)(E) & Rule 3(1)(D) - Cross-Border Profile Mismatch
+      threshold_ref: thresholds.cbwtr_statutory_inr
+      actual_value_ref: derived.max_foreign_wire_inr
+
+  - id: AML-S04
+    name: Verified Sanctions / Prohibited Counterparty Match
+    category: SANCTIONS
+    finding_type: SANCTIONS_REVIEW
+    jurisdiction: IN
+    source: Unlawful Activities (Prevention) Act (UAPA), 1967 Section 51A; UNSC Sanctions; RBI KYC Directions 2025
+    source_reference: UAPA 1967 Section 51A Freezing & Screening Mandate
+    statutory_vs_configurable: STATUTORY
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.sanctions_match_confirmed]
+    lookback_window: 365
+    severity: CRITICAL
+    threshold_metadata:
+      classification: STATUTORY
+      source: UAPA, 1967 Section 51A & RBI Commercial Banks KYC Directions 2025
+      rationale: Statutory freezing/reporting obligation ONLY for confirmed screening match after false-positive resolution
+      unit: boolean
+      currency: N/A
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: STATUTORY_MANDATE
+    legitimate_explanations:
+      - Approximate name similarity false positive cleared by screening officer (only confirmed matches trigger)
+    conditions:
+      - type: eq
+        path: derived.sanctions_match_confirmed
+        value: true
+    confidence: 0.98
+    observation_template: "Confirmed UAPA Section 51A / UNSC sanctions screening match linked to transaction"
+    audit_reason:
+      why_flagged_template: "Screening system recorded a confirmed sanctions match (distinct from unverified fuzzy name hits)"
+      regulation: UAPA, 1967 Section 51A & RBI KYC Directions 2025 - Sanctions Screening Mandate
+      threshold: CONFIRMED_SANCTIONS_MATCH
+      actual_value_ref: derived.sanctions_match_confirmed
+
+  - id: AML-S04F
+    name: Unverified Fuzzy Sanctions Name Hit (Requires Screening Clearance)
+    category: SANCTIONS
+    finding_type: SANCTIONS_REVIEW
+    jurisdiction: IN
+    source: RBI Commercial Banks KYC Directions 2025 - Sanctions Screening Workflow
+    source_reference: Fuzzy Name Match Disposition
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.sanctions_fuzzy_hit, derived.sanctions_match_confirmed]
+    lookback_window: 365
+    severity: MEDIUM
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI KYC Directions 2025 - Screening False-Positive Disposition
+      rationale: Routes unverified name-similarity hits to sanctions screening officer without treating them as confirmed matches
+      unit: boolean
+      currency: N/A
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Common name collision cleared upon DOB/passport/identifier verification
+    conditions:
+      - type: eq
+        path: derived.sanctions_fuzzy_hit
+        value: true
+      - type: eq
+        path: derived.sanctions_match_confirmed
+        value: false
+    confidence: 0.55
+    observation_template: "Unconfirmed fuzzy sanctions name hit detected; awaiting secondary identifier clearance"
+    audit_reason:
+      why_flagged_template: "Approximate name similarity hit requires compliance screening disposition (NOT a confirmed UAPA Section 51A match)"
+      regulation: RBI KYC Directions 2025 - Sanctions False-Positive Resolution
+      threshold: FUZZY_NAME_HIT
+      actual_value_ref: derived.sanctions_fuzzy_hit
+
+  - id: AML-S05
+    name: Sudden Substantial Transaction After Prolonged Dormancy
+    category: SINGLE_TXN
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FIU-IND Public Banking RFIs; RBI KYC Directions 2025
+    source_reference: Dormant Account Activation
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.max_dormancy_gap_days, derived.post_dormancy_max_txn_inr, derived.dormancy_explained]
+    lookback_window: 365
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: FIU-IND Public Banking RFIs / Internal Policy
+      rationale: "Flags >= 90-day inactivity gap followed by >= INR 2,00,000 transaction when no documented legitimate explanation is recorded"
+      unit: days_and_inr
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Account reactivated for maturity of fixed deposit, pension, or documented asset sale
+    conditions:
+      - type: ge
+        path: derived.max_dormancy_gap_days
+        value_ref: thresholds.dormancy_days
+      - type: ge
+        path: derived.post_dormancy_max_txn_inr
+        value: 200000
+      - type: eq
+        path: derived.dormancy_explained
+        value: false
+    confidence: 0.85
+    observation_template: "Sudden INR {derived.post_dormancy_max_txn_inr} transaction after {derived.max_dormancy_gap_days} days of inactivity without documented explanation"
+    audit_reason:
+      why_flagged_template: "Dormant account ({derived.max_dormancy_gap_days}d gap) suddenly processed a large unexplained transaction"
+      regulation: RBI KYC Directions 2025 - Dormant Account Reactivation Monitoring
+      threshold_ref: thresholds.dormancy_days
+      actual_value_ref: derived.max_dormancy_gap_days
+
+  # ── CATEGORY 2 & 3: CUSTOMER & ACCOUNT BEHAVIOUR ────────────────────────────
   - id: AML-001
-    name: Structuring / Smurfing
+    name: High Transaction Count Concentration
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FIU-IND Monitoring Guideline; RBI KYC Directions 2025
+    source_reference: Transaction Volume Concentration
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [txn.transaction_count, derived.total_amount_inr, derived.is_individual_segment]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: Internal Transaction Count Monitoring Control (Segment-Adjusted)
+      rationale: ">20 txns applies to non-exempt segments; established business/merchant accounts use higher segment count threshold (50) unless corroborated"
+      unit: count
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - High-frequency merchant settlement or active payroll disbursement
     conditions:
       - type: gt
         path: txn.transaction_count
-        value_ref: thresholds.structuring_txn_count
+        value_ref: derived.segment_count_limit
+      - type: ge
+        path: derived.total_amount_inr
+        value: 40000
     confidence:
       mode: scaled_cap
       numerator_path: txn.transaction_count
-      denominator_ref: thresholds.structuring_txn_count
-      multiplier: 0.5
-      cap: 0.95
-    observation_template: "{txn.transaction_count} transactions in {txn.time_window_days} days"
+      denominator_ref: derived.segment_count_limit
+      multiplier: 0.45
+      cap: 0.92
+    observation_template: "{txn.transaction_count} settled transactions observed in {txn.time_window_days} days"
     audit_reason:
-      why_flagged_template: "Transaction count {txn.transaction_count} exceeds FIU-IND threshold of {thresholds.structuring_txn_count}"
-      regulation: FIU-IND Guideline Section 3.2
-      threshold_ref: thresholds.structuring_txn_count
+      why_flagged_template: "Transaction count {txn.transaction_count} exceeds segment monitoring threshold of {derived.segment_count_limit}"
+      regulation: FIU-IND Monitoring Guideline - Transaction Volume Concentration
+      threshold_ref: derived.segment_count_limit
       actual_value_ref: txn.transaction_count
 
   - id: AML-002
     name: High Velocity Transactions
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: Configurable Velocity Monitoring Control; RBI KYC 2025
+    source_reference: Daily Transaction Velocity
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.txn_per_day, derived.total_amount_inr, derived.segment_velocity_limit]
+    lookback_window: 7
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: Internal Daily Velocity Monitoring Control (Segment-Adjusted)
+      rationale: ">5 txn/day for Individuals, >15 txn/day for established Business accounts"
+      unit: txn_per_day
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 7
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Business peak-day settlement or batch salary payouts
     conditions:
       - type: gt
         path: derived.txn_per_day
-        value_ref: thresholds.velocity_per_day
+        value_ref: derived.segment_velocity_limit
+      - type: ge
+        path: derived.total_amount_inr
+        value: 40000
     confidence:
       mode: scaled_cap
       numerator_path: derived.txn_per_day
-      denominator_ref: thresholds.velocity_per_day
-      multiplier: 0.6
-      cap: 0.95
+      denominator_ref: derived.segment_velocity_limit
+      multiplier: 0.50
+      cap: 0.92
     observation_template: "{derived.txn_per_day} transactions per day average over {txn.time_window_days} days"
     audit_reason:
-      why_flagged_template: "Velocity {derived.txn_per_day} txn/day exceeds RBI threshold of {thresholds.velocity_per_day} txn/day"
-      regulation: RBI AML Guidelines - Velocity Check
-      threshold_ref: thresholds.velocity_per_day
+      why_flagged_template: "Velocity {derived.txn_per_day} txn/day exceeds segment threshold of {derived.segment_velocity_limit} txn/day"
+      regulation: Configurable Velocity Monitoring Control
+      threshold_ref: derived.segment_velocity_limit
       actual_value_ref: derived.txn_per_day
 
   - id: AML-003
-    name: Below Threshold Structuring
+    name: Below Threshold Structuring (70-99% of INR 10L Band)
+    category: STRUCTURING
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: PMLA 2002; PML Rules 2005 Rule 3(1)(A)/(B) & (D)
+    source_reference: Sub-10L Split Transaction Distribution & Timing
+    statutory_vs_configurable: CONFIGURABLE_AROUND_STATUTORY_LIMIT
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.near_10l_count, derived.near_10l_timing_clustered]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: Internal Structuring Typology Around INR 10L CTR Limit
+      rationale: Evaluates individual settled transaction distribution (INR 7L-9.99L INR-equivalent) and 30-day timing clustering rather than naive averages
+      unit: count
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Recurring fixed-value supplier invoices
     conditions:
-      - type: between_exclusive
-        path: derived.avg_amount
-        lower_ref: derived.lower_band
-        upper_ref: derived.upper_band
+      - type: ge
+        path: derived.near_10l_count
+        value: 3
+      - type: eq
+        path: derived.near_10l_timing_clustered
+        value: true
     confidence: 0.88
-    observation_template: "Average transaction INR {derived.avg_amount} is just below RBI reporting limit INR {thresholds.reporting_threshold}"
+    observation_template: "{derived.near_10l_count} individual transactions clustered in the INR 7,00,000-9,99,999 band within 30 days"
     audit_reason:
-      why_flagged_template: "Avg amount INR {derived.avg_amount} falls in 70-99% band of RBI reporting threshold - classic structuring indicator"
-      regulation: PMLA 2002 - Structuring Definition
+      why_flagged_template: "{derived.near_10l_count} individual transactions clustered in 70-99% band below INR 10L threshold with temporal proximity"
+      regulation: PMLA 2002 - Structuring / Smurfing Indicator
       threshold_ref: thresholds.reporting_threshold
-      actual_value_ref: derived.avg_amount
+      actual_value_ref: derived.near_10l_count
 
   - id: AML-004
-    name: Large Value Transaction
+    name: Large Value Activity
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: Configurable High-Value Monitoring; PML Rules 2005 Reference
+    source_reference: High-Value Window Aggregation
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: CUSTOMER
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.total_amount_inr, derived.segment_large_amount]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: Internal High-Value Volume Control (Segment-Adjusted)
+      rationale: INR 10L for Individuals; INR 50L for Business accounts
+      unit: amount
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Established commercial business or high-net-worth asset transaction
     conditions:
       - type: gt
-        path: txn.total_amount
-        value_ref: thresholds.large_amount
+        path: derived.total_amount_inr
+        value_ref: derived.segment_large_amount
     confidence:
       mode: scaled_cap
-      numerator_path: txn.total_amount
-      denominator_ref: thresholds.large_amount
+      numerator_path: derived.total_amount_inr
+      denominator_ref: derived.segment_large_amount
       multiplier: 0.16
-      cap: 0.95
-    observation_template: "Total INR {txn.total_amount} transferred within {txn.time_window_days} days"
+      cap: 0.92
+    observation_template: "Total INR {derived.total_amount_inr} equivalent transferred within {txn.time_window_days} days"
     audit_reason:
-      why_flagged_template: "Total amount INR {txn.total_amount} exceeds RBI CTR threshold INR {thresholds.large_amount}"
-      regulation: RBI Master Direction 2023 - CTR Filing
-      threshold_ref: thresholds.large_amount
-      actual_value_ref: txn.total_amount
+      why_flagged_template: "Total INR-equivalent volume ({derived.total_amount_inr}) exceeds segment high-value monitoring threshold ({derived.segment_large_amount})"
+      regulation: Configurable High-Value Transaction Monitoring
+      threshold_ref: derived.segment_large_amount
+      actual_value_ref: derived.total_amount_inr
 
   - id: AML-005
     name: Profile Inconsistency
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: RBI KYC Directions 2025; PMLA KYC Profiling
+    source_reference: Occupation / Segment Expected Volume
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: CUSTOMER
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.total_amount_inr, derived.expected_max]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI KYC Directions 2025 - Customer Risk Profiling
+      rationale: Compares INR-equivalent window volume against occupation/segment baseline
+      unit: amount
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Customer changed occupation or received documented windfall
     conditions:
       - type: gt
-        path: txn.total_amount
+        path: derived.total_amount_inr
         value_ref: derived.expected_max
     confidence: 0.82
-    observation_template: "INR {txn.total_amount} is inconsistent with '{customer.customer_profile}' profile (expected max INR {derived.expected_max})"
+    observation_template: "INR {derived.total_amount_inr} exceeds expected profile maximum for '{customer.customer_profile}' (expected max INR {derived.expected_max})"
     audit_reason:
-      why_flagged_template: "Transaction volume exceeds expected maximum for customer profile type '{customer.customer_profile}'"
-      regulation: PMLA KYC Guidelines - Customer Risk Profiling
+      why_flagged_template: "Transaction volume exceeds expected maximum for customer profile '{customer.customer_profile}'"
+      regulation: PMLA KYC Guidelines & RBI KYC Directions 2025 - Customer Risk Profiling
       threshold_ref: derived.expected_max
-      actual_value_ref: txn.total_amount
-
-  - id: AML-006
-    name: High Risk Jurisdiction Transfer
-    conditions:
-      - type: in_list
-        item_path: derived.destination
-        list_ref: high_risk_countries
-    confidence: 0.91
-    observation_template: "Funds transferred to {derived.destination}"
-    audit_reason:
-      why_flagged_template: "{derived.destination} appears on FATF high-risk jurisdiction list"
-      regulation: FATF High Risk Jurisdictions 2024
-      threshold: FATF_HIGH_RISK_COUNTRY_LIST
-      actual_value_ref: derived.destination
-
-  - id: AML-007
-    name: Rapid Fund Movement / Layering
-    conditions:
-      - type: le
-        path: txn.time_window_days
-        value_ref: thresholds.rapid_movement_days
-      - type: non_empty
-        path: derived.destination
-    confidence: 0.87
-    observation_template: "Funds received and transferred internationally within {txn.time_window_days} days"
-    audit_reason:
-      why_flagged_template: "International transfer within {txn.time_window_days} days of receipt - layering indicator"
-      regulation: FATF Recommendation 16 - Wire Transfers
-      threshold_ref: thresholds.rapid_movement_days
-      actual_value_ref: txn.time_window_days
-
-  - id: AML-008
-    name: Deposit Aggregation Then Transfer
-    conditions:
-      - type: contains_substring
-        path: derived.pattern_lower
-        substring: multiple deposits followed by international transfer
-    confidence: 0.85
-    observation_template: "Transaction pattern matches known AML typology: '{derived.pattern}'"
-    audit_reason:
-      why_flagged_template: "Pattern contains high-risk indicator keyword: 'multiple deposits followed by international transfer'"
-      regulation: FATF Typology Report 2023
-      threshold: PATTERN_KEYWORD_MATCH
-      actual_value_ref: derived.pattern
+      actual_value_ref: derived.total_amount_inr
 
   - id: AML-009
-    name: Round Tripping
-    conditions:
-      - type: contains_substring
-        path: derived.pattern_lower
-        substring: round trip
-    confidence: 0.90
-    observation_template: "Transaction pattern matches known AML typology: '{derived.pattern}'"
-    audit_reason:
-      why_flagged_template: "Pattern contains high-risk indicator keyword: 'round trip'"
-      regulation: FATF Typology Report 2023
-      threshold: PATTERN_KEYWORD_MATCH
-      actual_value_ref: derived.pattern
-
-  - id: AML-010
-    name: Cash Intensive Activity
-    conditions:
-      - type: contains_substring
-        path: derived.pattern_lower
-        substring: cash deposit
-    confidence: 0.75
-    observation_template: "Transaction pattern matches known AML typology: '{derived.pattern}'"
-    audit_reason:
-      why_flagged_template: "Pattern contains high-risk indicator keyword: 'cash deposit'"
-      regulation: FATF Typology Report 2023
-      threshold: PATTERN_KEYWORD_MATCH
-      actual_value_ref: derived.pattern
-
-  - id: AML-011
-    name: Multi Account Layering
-    conditions:
-      - type: contains_substring
-        path: derived.pattern_lower
-        substring: multiple accounts
-    confidence: 0.83
-    observation_template: "Transaction pattern matches known AML typology: '{derived.pattern}'"
-    audit_reason:
-      why_flagged_template: "Pattern contains high-risk indicator keyword: 'multiple accounts'"
-      regulation: FATF Typology Report 2023
-      threshold: PATTERN_KEYWORD_MATCH
-      actual_value_ref: derived.pattern
-
-  - id: AML-012
-    name: Confirmed Structuring Pattern
-    conditions:
-      - type: contains_substring
-        path: derived.pattern_lower
-        substring: structuring
-    confidence: 0.92
-    observation_template: "Transaction pattern matches known AML typology: '{derived.pattern}'"
-    audit_reason:
-      why_flagged_template: "Pattern contains high-risk indicator keyword: 'structuring'"
-      regulation: FATF Typology Report 2023
-      threshold: PATTERN_KEYWORD_MATCH
-      actual_value_ref: derived.pattern
-
-  - id: AML-013
-    name: Account Type Mismatch
+    name: Income-to-Volume Deviation
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: RBI KYC Directions 2025 - Ongoing Due Diligence
+    source_reference: Source of Funds Consistency
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: CUSTOMER
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.has_declared_income, derived.income_multiple, derived.segment_income_multiple_limit]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI KYC Directions 2025 - Ongoing Due Diligence
+      rationale: Skips when income is missing; compares window INR volume against declared monthly income (5x Individual, 15x Business)
+      unit: multiple
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Commercial revenue turnover for business accounts or documented asset liquidation
     conditions:
       - type: eq
-        path: customer.account_type
-        value: Savings
+        path: derived.has_declared_income
+        value: true
+      - type: gt
+        path: derived.income_multiple
+        value_ref: derived.segment_income_multiple_limit
+    confidence: 0.84
+    observation_template: "Window volume is {derived.income_multiple}x declared monthly income (segment limit {derived.segment_income_multiple_limit}x)"
+    audit_reason:
+      why_flagged_template: "Observed transaction volume ({derived.income_multiple}x monthly income) exceeds {derived.segment_income_multiple_limit}x segment expectation"
+      regulation: PMLA KYC Ongoing Due Diligence - Source of Funds Consistency
+      threshold_ref: derived.segment_income_multiple_limit
+      actual_value_ref: derived.income_multiple
+
+  - id: AML-010
+    name: New Counterparty Surge
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FIU-IND Behavioral Monitoring Guidance
+    source_reference: Counterparty Network Shift
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: CUSTOMER
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.has_historical_baseline, derived.new_counterparties_count, derived.total_amount_inr]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: FIU-IND Behavioral Monitoring Guidance
+      rationale: ">=4 new counterparties (Individual) or >=8 (Business) with > INR 2,00,000 volume, gated by valid historical baseline"
+      unit: count
+      currency: INR
+      applicable_segment: INDIVIDUAL_AND_BUSINESS
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Newly onboarded vendor payments or event/wedding disbursements
+    conditions:
+      - type: eq
+        path: derived.has_historical_baseline
+        value: true
+      - type: ge
+        path: derived.new_counterparties_count
+        value_ref: derived.segment_new_cp_limit
+      - type: gt
+        path: derived.total_amount_inr
+        value: 200000
+    confidence: 0.81
+    observation_template: "{derived.new_counterparties_count} newly observed counterparties in alert window totaling INR {derived.total_amount_inr}"
+    audit_reason:
+      why_flagged_template: "Sudden shift to {derived.new_counterparties_count} unestablished counterparties with high volume"
+      regulation: FIU-IND Behavioral Monitoring - Counterparty Network Shift
+      threshold_ref: derived.segment_new_cp_limit
+      actual_value_ref: derived.new_counterparties_count
+
+  - id: AML-013
+    name: Personal Account Commercial Volume Mismatch
+    category: CUSTOMER_BEHAVIOUR
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: RBI KYC Directions 2025 - Account Usage Monitoring
+    source_reference: Personal vs Commercial Product Misuse
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: ACCOUNT
+    applicable_entities: [INDIVIDUAL]
+    required_features: [derived.account_type_lower, txn.transaction_count, derived.total_amount_inr]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI KYC Directions 2025 - Account Usage Monitoring
+      rationale: Savings account with >15 transactions and > INR 2,50,000 volume in window
+      unit: count_and_inr
+      currency: INR
+      applicable_segment: INDIVIDUAL
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Sole proprietor temporarily using savings account prior to opening current account
+    conditions:
+      - type: eq
+        path: derived.account_type_lower
+        value: savings
       - type: gt
         path: txn.transaction_count
         value: 15
+      - type: gt
+        path: derived.total_amount_inr
+        value: 250000
     confidence: 0.78
-    observation_template: "Savings account used for {txn.transaction_count} high-volume transactions"
+    observation_template: "Savings account used for {txn.transaction_count} transactions totaling INR {derived.total_amount_inr}"
     audit_reason:
-      why_flagged_template: "High volume transactions in savings account suggest undisclosed business activity"
-      regulation: RBI KYC Master Direction - Account Usage Monitoring
+      why_flagged_template: "High volume and frequency in personal savings account deviate from expected personal banking usage"
+      regulation: RBI KYC Directions 2025 - Account Usage Monitoring
       threshold: 15
       actual_value_ref: txn.transaction_count
+
+  - id: AML-A01
+    name: High Per-Account Turnover Inconsistent With Maintained Balance
+    category: ACCOUNT_ACTIVITY
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FIU-IND Public Banking RFIs; RBI KYC 2025
+    source_reference: Per-Account Turnover-to-Balance Ratio
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: ACCOUNT
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.has_positive_account_balance, derived.account_max_turnover_ratio, derived.account_max_turnover_inr]
+    lookback_window: 30
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: FIU-IND Public Banking RFIs (Account-Level Turnover)
+      rationale: Evaluates each individual account independently; guards against zero-balance division and missing balance data
+      unit: ratio
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Treasury sweep or merchant clearing account with automated end-of-day sweep
+    conditions:
+      - type: eq
+        path: derived.has_positive_account_balance
+        value: true
+      - type: gt
+        path: derived.account_max_turnover_ratio
+        value_ref: thresholds.turnover_balance_ratio
+      - type: ge
+        path: derived.account_max_turnover_inr
+        value: 200000
+    confidence: 0.80
+    observation_template: "Account {derived.account_max_turnover_id} turnover is {derived.account_max_turnover_ratio}x maintained balance"
+    audit_reason:
+      why_flagged_template: "Per-account turnover-to-balance ratio ({derived.account_max_turnover_ratio}x on {derived.account_max_turnover_id}) exceeds {thresholds.turnover_balance_ratio}x threshold"
+      regulation: FIU-IND Monitoring - High Account Turnover Without Retained Balance
+      threshold_ref: thresholds.turnover_balance_ratio
+      actual_value_ref: derived.account_max_turnover_ratio
+
+  - id: AML-A02
+    name: Newly Opened Account With Disproportionate High-Value Activity
+    category: ACCOUNT_ACTIVITY
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FIU-IND Public Banking RFIs; RBI KYC 2025
+    source_reference: Per-Account New Account High-Value Spike
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: ACCOUNT
+    applicable_entities: [INDIVIDUAL]
+    required_features: [derived.new_account_disproportionate, derived.is_individual_segment]
+    lookback_window: 90
+    severity: HIGH
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: RBI KYC Directions 2025 - Early Account Activity Monitoring
+      rationale: Checks per-account age <= 90 days AND that same account's settled volume > INR 5,00,000 for Individual segment
+      unit: days_and_inr
+      currency: INR
+      applicable_segment: INDIVIDUAL
+      lookback_days: 90
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Initial business capital injection or loan disbursement
+    conditions:
+      - type: eq
+        path: derived.new_account_disproportionate
+        value: true
+      - type: eq
+        path: derived.is_individual_segment
+        value: true
+    confidence: 0.80
+    observation_template: "Newly opened account {derived.new_account_disproportionate_id} ({derived.min_account_age_days}d old) recorded disproportionate INR {derived.new_account_disproportionate_inr} activity"
+    audit_reason:
+      why_flagged_template: "New individual account {derived.new_account_disproportionate_id} handled disproportionate volume within 90 days of opening"
+      regulation: RBI KYC Directions 2025 - Early Account Activity Monitoring
+      threshold_ref: thresholds.new_account_days
+      actual_value_ref: derived.min_account_age_days
+
+  # ── CATEGORY 5: STRUCTURING AROUND PAN / REPORTING BOUNDARIES ───────────────
+  - id: AML-008
+    name: Sub-50K Cash Deposit Structuring Cluster (Non-Statutory Typology)
+    category: STRUCTURING
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: Internal Structuring Typology (Distinct from Income-tax Rule 114B PAN Requirement)
+    source_reference: Repeated Sub-50K Cash Pattern Monitoring
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.near_50k_count]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: Internal Structuring Typology (Income-tax Rule 114B is a PAN compliance rule, NOT a statutory AML violation)
+      rationale: "Flags >= 6 settled transactions in INR 35,000-49,999 band as an internal structuring indicator requiring review, never as a statutory AML violation"
+      unit: count
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Multiple legitimate daily retail sales deposits or routine petty-cash settlements
+    conditions:
+      - type: ge
+        path: derived.near_50k_count
+        value: 6
+    confidence: 0.72
+    observation_template: "{derived.near_50k_count} transactions clustered in the INR 35,000-49,999 band within {txn.time_window_days} days (internal structuring indicator)"
+    audit_reason:
+      why_flagged_template: "Repeated deposits ({derived.near_50k_count}) in INR 35,000-49,999 band warrant structuring review (distinct from Income-tax Rule 114B PAN compliance)"
+      regulation: Internal AML Structuring Typology (Non-Statutory Indicator)
+      threshold: 6
+      actual_value_ref: derived.near_50k_count
+
+  # ── CATEGORY 6: RAPID MOVEMENT & CROSS-BORDER ───────────────────────────────
+  - id: AML-007
+    name: Rapid Cross-Border Fund Movement (Internal Policy)
+    category: RAPID_MOVEMENT
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: Internal Rapid Cross-Border Velocity Policy (Configurable)
+    source_reference: Short-Window Foreign Outflow (>= INR 1L within 3 days)
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TEMPORAL
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [txn.time_window_days, derived.is_foreign_destination, derived.max_foreign_wire_inr]
+    lookback_window: 3
+    severity: MEDIUM
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: Internal Rapid Cross-Border Policy (FATF Rec 16 covers wire transparency/originator-beneficiary info, NOT a 3-day velocity limit)
+      rationale: Requires >= INR 1,00,000 INR-equivalent foreign transfer within <= 3 days so small remittances (e.g., INR 20,000) are not flagged
+      unit: days_and_inr
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 3
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Routine international B2B trade settlement or urgent documented remittance
+    conditions:
+      - type: ge
+        path: txn.transaction_count
+        value: 2
+      - type: le
+        path: txn.time_window_days
+        value_ref: thresholds.rapid_movement_days
+      - type: eq
+        path: derived.is_foreign_destination
+        value: true
+      - type: ge
+        path: derived.max_foreign_wire_inr
+        value: 100000
+    confidence: 0.78
+    observation_template: "Cross-border movement of INR {derived.max_foreign_wire_inr} equivalent to {derived.destination} observed within {txn.time_window_days} days"
+    audit_reason:
+      why_flagged_template: "Cross-border transfer to {derived.destination} (INR {derived.max_foreign_wire_inr}) executed within {txn.time_window_days} days"
+      regulation: Internal Rapid Cross-Border Velocity Policy (Configurable)
+      threshold_ref: thresholds.rapid_movement_days
+      actual_value_ref: txn.time_window_days
+
+  # ── CATEGORY 7: TRADE-BASED MONEY LAUNDERING (TBML) ─────────────────────────
+  - id: AML-T01
+    name: Trade-Based Invoice vs Payment Mismatch
+    category: TBML
+    finding_type: INVESTIGATION_REQUIRED
+    jurisdiction: IN
+    source: FATF-Egmont TBML Risk Indicators (2020); FIU-IND TBML Guidance
+    source_reference: Unexplained Over/Under Invoicing (Excluding Documented Partial/FX Terms)
+    statutory_vs_configurable: CONFIGURABLE
+    detection_level: TRANSACTION
+    applicable_entities: [BUSINESS]
+    required_features: [derived.tbml_unexplained_variance_pct]
+    lookback_window: 365
+    severity: HIGH
+    threshold_metadata:
+      classification: TYPOLOGY
+      source: FATF-Egmont TBML Risk Indicators (2020) & FIU-IND TBML Guidance
+      rationale: Triggers only when invoice variance >= 20% AND payment is not a documented partial/milestone installment or within documented FX tolerance
+      unit: percent
+      currency: N/A
+      applicable_segment: BUSINESS
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Foreign exchange rate variance or documented partial milestone payment
+    conditions:
+      - type: ge
+        path: derived.tbml_unexplained_variance_pct
+        value_ref: thresholds.tbml_invoice_variance_pct
+    confidence: 0.86
+    observation_template: "Unexplained trade payment deviates by {derived.tbml_unexplained_variance_pct}% from stated invoice value"
+    audit_reason:
+      why_flagged_template: "Unexplained payment-to-invoice variance ({derived.tbml_unexplained_variance_pct}%) exceeds {thresholds.tbml_invoice_variance_pct}% TBML threshold"
+      regulation: FATF-Egmont TBML Indicators & FIU-IND Trade Guidance
+      threshold_ref: thresholds.tbml_invoice_variance_pct
+      actual_value_ref: derived.tbml_unexplained_variance_pct
+
+  # ── CATEGORY 8: IDENTITY & KYC DUE DILIGENCE ────────────────────────────────
+  - id: AML-K01
+    name: Unverified or Incomplete KYC With High-Value Activity (CDD Gate)
+    category: IDENTITY_OWNERSHIP
+    finding_type: KYC_REVIEW
+    jurisdiction: IN
+    source: RBI Commercial Banks KYC Directions 2025 - CIP & Ongoing CDD
+    source_reference: Unverified KYC High-Value CDD Gate
+    statutory_vs_configurable: STATUTORY_CDD_GATE
+    detection_level: CUSTOMER
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.kyc_unverified, derived.total_amount_inr]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: REGULATORY_GUIDANCE
+      source: RBI Commercial Banks KYC Directions 2025
+      rationale: Triggers CDD/KYC remediation review (NOT an AML suspicion score) when KYC is unverified/incomplete on >= INR 2,00,000 activity
+      unit: amount
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Pending periodic KYC re-verification for an established customer
+    conditions:
+      - type: eq
+        path: derived.kyc_unverified
+        value: true
+      - type: ge
+        path: derived.total_amount_inr
+        value: 200000
+    confidence: 0.76
+    observation_template: "High-value activity (INR {derived.total_amount_inr}) observed while KYC status is unverified/incomplete (CDD review required)"
+    audit_reason:
+      why_flagged_template: "Substantial transaction volume occurred without verified KYC standing (CDD issue, not proof of crime)"
+      regulation: RBI KYC Directions 2025 - Customer Identification & Ongoing CDD
+      threshold: 200000
+      actual_value_ref: derived.total_amount_inr
+
+  # ── CATEGORY 9: GEOGRAPHIC RISK (SEPARATED LISTS) ───────────────────────────
+  - id: AML-006
+    name: FATF Call for Action ("Black List") Jurisdiction Transfer
+    category: GEOGRAPHIC_RISK
+    finding_type: INVESTIGATION_REQUIRED
+    jurisdiction: IN
+    source: FATF High-Risk Jurisdictions Subject to a Call for Action (30 October 2026)
+    source_reference: FATF Call for Action (IR, KP, MM Only)
+    statutory_vs_configurable: STATUTORY_DATED_LIST
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.destination_countries]
+    lookback_window: 365
+    severity: HIGH
+    threshold_metadata:
+      classification: REGULATORY_GUIDANCE
+      source: FATF Call for Action Statement (30 October 2026)
+      rationale: Strictly DPRK (KP), Iran (IR), Myanmar (MM); offshore corridors (UAE, Cayman) are handled separately by AML-G03
+      unit: iso_country
+      currency: N/A
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-10-30"
+      calibration_status: FATF_PLENARY_2026_10_30
+    legitimate_explanations:
+      - Humanitarian or licensed diplomatic/essential trade payment
+    conditions:
+      - type: any_in_list
+        item_path: derived.destination_countries
+        list_ref: high_risk_countries
+    confidence: 0.91
+    observation_template: "Cross-border transfer routed to FATF Call for Action jurisdiction {derived.black_destination}"
+    audit_reason:
+      why_flagged_template: "{derived.black_destination} is listed under FATF Call for Action (30 Oct 2026, {jurisdiction_risk_version})"
+      regulation: FATF High-Risk Jurisdictions Subject to a Call for Action (30 Oct 2026)
+      threshold: FATF_CALL_FOR_ACTION_2026_10_30
+      actual_value_ref: derived.black_destination
+
+  - id: AML-G03
+    name: Internal Offshore / Secrecy Corridor Transfer (Non-FATF Policy)
+    category: GEOGRAPHIC_RISK
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: Internal Offshore Corridor Monitoring Policy (Non-FATF)
+    source_reference: Internal Offshore Transit Corridor Review (UAE, Cayman, Panama, etc.)
+    statutory_vs_configurable: CONFIGURABLE_DATED_LIST
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.destination_countries, derived.total_amount_inr]
+    lookback_window: 365
+    severity: MEDIUM
+    threshold_metadata:
+      classification: INTERNAL_POLICY
+      source: Internal Offshore Corridor Policy (Explicitly NOT FATF Call for Action)
+      rationale: Applies enhanced monitoring to >= INR 2,00,000 transfers to internal offshore corridors without mislabeling them as FATF Blacklist
+      unit: amount_and_country
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 365
+      effective_date: "2026-12-10"
+      calibration_status: INTERNAL_DEFAULT_REQUIRES_CALIBRATION
+    legitimate_explanations:
+      - Legitimate diaspora remittance to UAE or documented corporate fund/trade settlement
+    conditions:
+      - type: any_in_list
+        item_path: derived.destination_countries
+        list_ref: offshore_corridor_countries
+      - type: ge
+        path: derived.total_amount_inr
+        value: 200000
+    confidence: 0.72
+    observation_template: "Transfer of INR {derived.total_amount_inr} routed to internal offshore/transit corridor {derived.offshore_destination} (non-FATF policy)"
+    audit_reason:
+      why_flagged_template: "{derived.offshore_destination} is monitored under Internal Offshore Corridor Policy (distinct from FATF Call for Action)"
+      regulation: Internal Offshore Corridor Monitoring Policy (Non-FATF)
+      threshold: INTERNAL_OFFSHORE_CORRIDOR
+      actual_value_ref: derived.offshore_destination
+
+  - id: AML-G02
+    name: FATF Increased Monitoring (Grey List) Corroborated Transfer
+    category: GEOGRAPHIC_RISK
+    finding_type: MONITORING_ALERT
+    jurisdiction: IN
+    source: FATF Jurisdictions Under Increased Monitoring (30 October 2026)
+    source_reference: FATF Grey List + Corroborating Risk Signal Gate
+    statutory_vs_configurable: CONFIGURABLE_DATED_LIST
+    detection_level: TRANSACTION
+    applicable_entities: [INDIVIDUAL, BUSINESS]
+    required_features: [derived.destination_countries, derived.grey_list_corroborated]
+    lookback_window: 30
+    severity: MEDIUM
+    threshold_metadata:
+      classification: REGULATORY_GUIDANCE
+      source: FATF Increased Monitoring Statement (30 October 2026)
+      rationale: Never flags Grey List transfer alone; requires >= INR 2,50,000 PLUS corroboration (income mismatch, >=3 txns, >=2 new counterparties, or TBML variance)
+      unit: boolean_corroborated
+      currency: INR
+      applicable_segment: ALL
+      lookback_days: 30
+      effective_date: "2026-10-30"
+      calibration_status: FATF_PLENARY_2026_10_30
+    legitimate_explanations:
+      - Routine trade or personal remittance to a Grey List jurisdiction
+    conditions:
+      - type: any_in_list
+        item_path: derived.destination_countries
+        list_ref: grey_list_countries
+      - type: eq
+        path: derived.grey_list_corroborated
+        value: true
+    confidence: 0.79
+    observation_template: "Corroborated high-value transfer (INR {derived.total_amount_inr}) routed to FATF Increased Monitoring jurisdiction {derived.grey_destination}"
+    audit_reason:
+      why_flagged_template: "Corroborated transfer to FATF Grey List jurisdiction {derived.grey_destination} (30 Oct 2026 list)"
+      regulation: FATF Jurisdictions Under Increased Monitoring (30 Oct 2026)
+      threshold: 250000
+      actual_value_ref: derived.total_amount_inr

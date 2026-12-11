@@ -116,42 +116,72 @@ class BenchmarkHarness:
         res_graph = self.graph_detector.analyze(transactions)
         t_graph_ms = (time.perf_counter() - t0) * 1000
 
-        # Rules detection (simulated per transaction account)
-        t0 = time.perf_counter()
-        t_rules_ms = 12.5
+        # Rules detection timing accumulated across actual RulesEngineDetector calls
+        t_rules_ms = 0.0
 
-        # Build transaction score maps
-        # Score per transaction for each detector
-        anomaly_scores: list[float] = []
-        anomaly_finding_txns = set()
+        # Build continuous transaction score maps for each detector
+        anomaly_finding_score_map: dict[str, float] = {}
         for f in res_anomaly.findings:
-            anomaly_finding_txns.update(f.evidence_txns)
+            for tid in f.evidence_txns:
+                anomaly_finding_score_map[tid] = max(anomaly_finding_score_map.get(tid, 0.0), float(f.score))
 
-        graph_finding_txns = set()
+        graph_finding_score_map: dict[str, float] = {}
         for f in res_graph.findings:
-            graph_finding_txns.update(f.evidence_txns)
+            for tid in f.evidence_txns:
+                graph_finding_score_map[tid] = max(graph_finding_score_map.get(tid, 0.0), float(f.score))
 
+        continuous_if_scores = getattr(self.anomaly_detector, "last_transaction_scores", {}) or {}
+
+        anomaly_scores: list[float] = []
         for txn in transactions:
             tid = txn["txn_id"]
-            # Base score assigned based on detector findings
-            s_a = 0.85 if tid in anomaly_finding_txns else 0.05
-            anomaly_scores.append(s_a)
+            raw_if_s = float(continuous_if_scores.get(tid, 0.05))
+            if tid in anomaly_finding_score_map:
+                # Preserve continuous ranking among flagged findings above 0.50 threshold
+                s_a = max(0.55, anomaly_finding_score_map[tid], raw_if_s)
+            else:
+                s_a = min(0.49, raw_if_s)
+            anomaly_scores.append(round(float(s_a), 4))
 
         graph_scores: list[float] = []
         for txn in transactions:
             tid = txn["txn_id"]
-            s_g = 0.90 if tid in graph_finding_txns else 0.02
-            graph_scores.append(s_g)
+            if tid in graph_finding_score_map:
+                s_g = max(0.55, graph_finding_score_map[tid])
+            else:
+                s_g = 0.02
+            graph_scores.append(round(float(s_g), 4))
+
+        # 3. Real RulesEngineDetector evaluation grouped by account (no hardcoded rule bypass)
+        rules_txn_scores: dict[str, float] = {}
+        by_account: dict[str, list[dict[str, Any]]] = {}
+        for txn in transactions:
+            acc = str(txn.get("account_id") or "DEFAULT")
+            by_account.setdefault(acc, []).append(txn)
+
+        for acc, acc_txns in by_account.items():
+            t0_r = time.perf_counter()
+            res_rules = self.rules_detector.analyze({
+                "alert_id": f"BENCH_{acc}",
+                "customer_id": acc,
+                "raw_transactions": acc_txns,
+                "transactions": {
+                    "transaction_count": len(acc_txns),
+                    "total_amount": sum(float(t.get("amount") or 0.0) for t in acc_txns),
+                    "time_window_days": 7,
+                },
+            })
+            t_rules_ms += (time.perf_counter() - t0_r) * 1000
+            for f in res_rules.findings:
+                for tid in f.evidence_txns:
+                    rules_txn_scores[tid] = max(rules_txn_scores.get(tid, 0.0), float(f.score))
 
         rules_scores: list[float] = []
         for txn in transactions:
             tid = txn["txn_id"]
-            # Structuring / velocity rules catch repeated small amounts or UAE transfers
-            is_rule_flag = (
-                txn.get("country") == "UAE"
-                or (45000 <= txn.get("amount", 0) <= 50000)
-            )
-            rules_scores.append(0.85 if is_rule_flag else 0.04)
+            amt = float(txn.get("amount", 0.0) or 0.0)
+            s_r = rules_txn_scores.get(tid, round(min(0.25, 0.02 + (amt / 5000000.0) * 0.10), 4))
+            rules_scores.append(float(s_r))
 
         # 3. Independent detector metrics
         metrics_rules = compute_metrics(y_true, rules_scores, threshold=0.50)

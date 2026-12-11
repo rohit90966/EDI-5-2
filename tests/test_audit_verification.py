@@ -121,21 +121,31 @@ def test_rule_aml005_profile_inconsistency() -> None:
 
 def test_rule_aml006_jurisdiction_matching() -> None:
     config = load_rule_config()
-    # UAE is in high-risk list
-    alert_uae = {
-        "transactions": {"destination_country": "UAE", "transaction_count": 1, "time_window_days": 1},
+    # IR (Iran) is in FATF Call for Action (Black List)
+    alert_ir = {
+        "transactions": {"destination_country": "IR", "transaction_count": 1, "time_window_days": 1, "total_amount": 100000},
         "customer_profile": "Student",
     }
-    blocks = evaluate_rules(alert_uae, config)
-    assert any(b["rule_id"] == "AML-006" for b in blocks)
+    blocks_ir = evaluate_rules(alert_ir, config)
+    assert any(b["rule_id"] == "AML-006" for b in blocks_ir)
 
-    # US is not in high-risk list
+    # UAE is an Internal Offshore Corridor (AML-G03), NOT FATF Call for Action (AML-006)
+    alert_uae = {
+        "transactions": {"destination_country": "UAE", "transaction_count": 1, "time_window_days": 1, "total_amount": 250000},
+        "customer_profile": "Student",
+    }
+    blocks_uae = evaluate_rules(alert_uae, config)
+    assert not any(b["rule_id"] == "AML-006" for b in blocks_uae)
+    assert any(b["rule_id"] == "AML-G03" for b in blocks_uae)
+
+    # US is not in high-risk or offshore corridor list
     alert_us = {
-        "transactions": {"destination_country": "US", "transaction_count": 1, "time_window_days": 1},
+        "transactions": {"destination_country": "US", "transaction_count": 1, "time_window_days": 1, "total_amount": 20000},
         "customer_profile": "Student",
     }
     blocks_us = evaluate_rules(alert_us, config)
     assert not any(b["rule_id"] == "AML-006" for b in blocks_us)
+    assert not any(b["rule_id"] == "AML-G03" for b in blocks_us)
 
 
 # ═══════════════════════════════════════════════════════════════════════
