@@ -96,6 +96,7 @@ class DetectorExecutionResult(BaseModel):
     execution_time_ms: float = 0.0
     error_message: str | None = None
     caveats: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class AnalysisSnapshot(BaseModel):
@@ -164,3 +165,4 @@ class AnalysisRunRecord(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     data_completeness: dict[str, Any] = Field(default_factory=dict)
     flow_matching: dict[str, Any] = Field(default_factory=dict)
+    behavioural_profile: dict[str, Any] = Field(default_factory=dict)

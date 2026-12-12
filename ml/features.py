@@ -363,6 +363,14 @@ def build_validated_feature_matrix(
     valid_items.sort(key=lambda pair: (pair[0], str(pair[1].get("txn_id") or "")))
     sorted_txns = [pair[1] for pair in valid_items]
 
+    # Exact strictly-prior count for each sorted transaction (t_dt < target_dt, deduplicated & settled)
+    strictly_prior_counts: list[int] = []
+    distinct_ts_prefix = 0
+    for idx, (dt_i, _) in enumerate(valid_items):
+        if idx == 0 or dt_i > valid_items[idx - 1][0]:
+            distinct_ts_prefix = idx
+        strictly_prior_counts.append(distinct_ts_prefix)
+
     matrix: list[np.ndarray] = []
     dict_list: list[dict[str, float]] = []
     txn_ids: list[str] = []
@@ -381,6 +389,7 @@ def build_validated_feature_matrix(
         "skipped_non_settled": skipped_non_settled,
         "skipped_unsupported_fx": skipped_unsupported_fx,
         "schema_version": schema_version,
+        "strictly_prior_counts": strictly_prior_counts,
     }
 
     if not matrix:

@@ -17,6 +17,7 @@ from detection.contracts import (
     DetectorStatus,
     Severity,
 )
+from .customer_behavior_profiler import CustomerBehaviorProfiler
 from .features import (
     FEATURE_NAMES,
     FEATURE_NAMES_V2,
@@ -101,16 +102,23 @@ def compute_feature_attributions(
     ref_medians: np.ndarray,
     ref_mads: np.ndarray,
     top_k: int = 3,
+    feature_names: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Computes robust per-feature attribution scores (modified Z-score against reference median/MAD)
     to explain which behavioral dimensions drove the Isolation Forest anomaly flag.
     """
+    names = list(feature_names) if feature_names is not None else list(FEATURE_NAMES)
+    if len(x_vec) != len(names) or len(ref_medians) != len(names) or len(ref_mads) != len(names):
+        return []
+
     attributions: list[dict[str, Any]] = []
-    for idx, feat_name in enumerate(FEATURE_NAMES):
+    for idx, feat_name in enumerate(names):
         val = float(x_vec[idx])
         med = float(ref_medians[idx])
         mad = float(ref_mads[idx])
+        if not (math.isfinite(val) and math.isfinite(med) and math.isfinite(mad)):
+            continue
         denom = 1.4826 * mad if mad > 1e-6 else max(abs(med) * 0.1, 1.0)
         z = abs(val - med) / denom
         attributions.append({
@@ -150,10 +158,18 @@ class IsolationForestDetector:
         self._ref_medians: np.ndarray | None = None
         self._ref_mads: np.ndarray | None = None
         self.last_transaction_scores: dict[str, float] = {}
+        self.last_behavioural_profile: dict[str, Any] = {}
 
     def fit(self, X: np.ndarray) -> "IsolationForestDetector":
         if len(X) < 5:
             return self
+
+        if X.ndim == 2 and X.shape[1] == len(FEATURE_NAMES_V2):
+            self.schema_version = FEATURE_SCHEMA_VERSION_V2
+            self.feature_names = list(FEATURE_NAMES_V2)
+        elif X.ndim == 2 and X.shape[1] == len(FEATURE_NAMES):
+            self.schema_version = FEATURE_SCHEMA_VERSION
+            self.feature_names = list(FEATURE_NAMES)
 
         self.model = IsolationForest(
             n_estimators=self.n_estimators,
@@ -321,7 +337,21 @@ class IsolationForestDetector:
 
         active_model = self.segment_models.get(cohort_name) or self.model
 
-        if len(X) < 5 or has_historical_baseline is False:
+        strictly_prior_counts = val_meta.get("strictly_prior_counts")
+        if not isinstance(strictly_prior_counts, list) or len(strictly_prior_counts) != len(X):
+            strictly_prior_counts = list(range(len(X)))
+
+        has_sufficient_prior_history = not (
+            len(X) < 5
+            or has_historical_baseline is False
+            or all(strictly_prior_counts[idx] < 5 for idx in active_indices)
+            or (
+                alert_window_txn_ids is not None
+                and has_historical_baseline is None
+                and min(strictly_prior_counts[idx] for idx in active_indices) < 5
+            )
+        )
+        if not has_sufficient_prior_history:
             cold_norm = 0.08
             cold_raw = 0.0
             cold_findings: list[DetectionFinding] = []
@@ -410,8 +440,16 @@ class IsolationForestDetector:
         _cal = self.calibration_raw.get(cohort_name)
         cal_arr = _cal if _cal is not None else self.calibration_raw.get("GLOBAL")
 
-        ref_medians = self._ref_medians if self._ref_medians is not None else np.median(X, axis=0)
-        ref_mads = self._ref_mads if self._ref_mads is not None else np.median(np.abs(X - ref_medians), axis=0)
+        ref_medians = (
+            self._ref_medians
+            if self._ref_medians is not None and len(self._ref_medians) == len(self.feature_names)
+            else np.median(X, axis=0)
+        )
+        ref_mads = (
+            self._ref_mads
+            if self._ref_mads is not None and len(self._ref_mads) == len(self.feature_names)
+            else np.median(np.abs(X - ref_medians), axis=0)
+        )
 
         findings: list[DetectionFinding] = []
         normalized_scores: list[float] = []
@@ -432,16 +470,20 @@ class IsolationForestDetector:
                     else (0.0, [])
                 )
                 norm_s = round(0.60 * if_norm + 0.40 * peer_score, 4)
-                # Suppress immature early onboarding rows (first 4 chronological txns of a baseline history)
-                is_mature_point = (idx >= 5) or bool(alert_window_txn_ids)
+                # Require at least 5 valid, deduplicated, strictly earlier transactions (t_dt < target_ts)
+                is_mature_point = strictly_prior_counts[idx] >= 5
                 # Require genuine extreme cohort+IF anomaly (eliminates single rent spike false outliers)
                 is_outlier = is_mature_point and ((pred == -1 and norm_s >= 0.64) or (norm_s >= 0.68))
-                top_drivers = peer_drivers or compute_feature_attributions(X[idx], ref_medians, ref_mads, top_k=3)
+                top_drivers = peer_drivers or compute_feature_attributions(
+                    X[idx], ref_medians, ref_mads, top_k=3, feature_names=self.feature_names
+                )
             else:
                 norm_s = round(sigmoid_normalize(raw_s), 4)
-                z_score = abs(float(f_dict.get("amount_mad_zscore", 0.0)))
-                is_outlier = (pred == -1) or (norm_s >= 0.65)
-                top_drivers = compute_feature_attributions(X[idx], ref_medians, ref_mads, top_k=3)
+                is_mature_point = strictly_prior_counts[idx] >= 5
+                is_outlier = is_mature_point and ((pred == -1) or (norm_s >= 0.65))
+                top_drivers = compute_feature_attributions(
+                    X[idx], ref_medians, ref_mads, top_k=3, feature_names=self.feature_names
+                )
 
             normalized_scores.append(norm_s)
             txn_scores[txn_id] = round(norm_s, 4)
@@ -494,6 +536,23 @@ class IsolationForestDetector:
         overall_norm = float(max(normalized_scores)) if normalized_scores else 0.0
         overall_raw = float(min(active_raw_vals)) if active_raw_vals else 0.0
 
+        behav_profile: dict[str, Any] = {}
+        if active_indices:
+            best_pos = max(range(len(active_indices)), key=lambda i: normalized_scores[i]) if normalized_scores else len(active_indices) - 1
+            best_tid = txn_ids[active_indices[best_pos]]
+            txn_by_id = {str(t.get("txn_id") or ""): t for t in transactions if isinstance(t, dict)}
+            best_txn = txn_by_id.get(best_tid)
+            if best_txn is not None:
+                profiler = CustomerBehaviorProfiler(peer_scorer=self.peer_scorer)
+                behav_profile = profiler.profile_transaction(
+                    best_txn,
+                    transactions,
+                    as_of_time=as_of_time,
+                    owned_account_ids=owned_account_ids,
+                    customer_context=customer_context,
+                )
+        self.last_behavioural_profile = behav_profile
+
         weight = 0.25
         score_contrib = round(overall_norm * weight, 4)
         elapsed = (time.perf_counter() - start_time) * 1000
@@ -514,4 +573,5 @@ class IsolationForestDetector:
             findings=findings,
             execution_time_ms=round(elapsed, 2),
             caveats=caveats,
+            metadata={"behavioural_profile": behav_profile} if behav_profile else {},
         )

@@ -11,12 +11,41 @@ from detection.contracts import DetectorStatus
 from detection.rules_adapter import RulesEngineDetector
 from graph.graph_detector import GraphLaunderingDetector
 from ml.anomaly_detector import IsolationForestDetector
-from ml.features import extract_transaction_features
+from ml.features import (
+    FEATURE_NAMES,
+    FEATURE_NAMES_V2,
+    FEATURE_SCHEMA_VERSION,
+    FEATURE_SCHEMA_VERSION_V2,
+    extract_transaction_features,
+    extract_transaction_features_v2,
+)
+
+
+def validate_evaluator_model_schema(
+    detector: IsolationForestDetector,
+    expected_schema_version: str = FEATURE_SCHEMA_VERSION_V2,
+) -> None:
+    """Prevents silently evaluating a v1 feature matrix against a v2 model (or vice versa)."""
+    if not detector.artifact_loaded and detector.use_managed_artifact and detector.model_path.exists():
+        detector.load_model(detector.model_path)
+    actual_schema = str(getattr(detector, "schema_version", "") or "")
+    if actual_schema != expected_schema_version:
+        raise ValueError(
+            f"Evaluator/model schema mismatch: expected feature schema '{expected_schema_version}', "
+            f"but detector '{detector.loaded_version}' uses '{actual_schema}'."
+        )
+    expected_names = list(FEATURE_NAMES_V2 if expected_schema_version == FEATURE_SCHEMA_VERSION_V2 else FEATURE_NAMES)
+    if list(detector.feature_names) != expected_names:
+        raise ValueError(
+            f"Detector feature_names mismatch for schema '{expected_schema_version}': "
+            f"expected {len(expected_names)} features, got {len(detector.feature_names)}."
+        )
 
 
 def perform_leakage_check(
     transactions: list[dict[str, Any]],
     ground_truth: list[dict[str, Any]],
+    schema_version: str = FEATURE_SCHEMA_VERSION_V2,
 ) -> dict[str, Any]:
     """
     Verifies that no ground truth labels, pattern identifiers,
@@ -30,9 +59,17 @@ def perform_leakage_check(
             if k.lower() in label_keys:
                 violations.append(f"Transaction contains label key: {k}")
 
-    # Check feature extraction output for labels
+    # Check feature extraction output for labels and schema length consistency
     if transactions:
-        _, feat_dict = extract_transaction_features(transactions[0], transactions[:1])
+        extractor = (
+            extract_transaction_features_v2
+            if schema_version == FEATURE_SCHEMA_VERSION_V2
+            else extract_transaction_features
+        )
+        expected_len = len(FEATURE_NAMES_V2 if schema_version == FEATURE_SCHEMA_VERSION_V2 else FEATURE_NAMES)
+        vec, feat_dict = extractor(transactions[0], transactions[:1])
+        if len(vec) != expected_len:
+            violations.append(f"Feature vector length {len(vec)} != expected {expected_len} for schema {schema_version}")
         for k in feat_dict.keys():
             if k.lower() in label_keys:
                 violations.append(f"Feature vector contains label key: {k}")
@@ -41,6 +78,7 @@ def perform_leakage_check(
         "passed": len(violations) == 0,
         "violations": violations,
         "checked_transactions": len(transactions),
+        "schema_version": schema_version,
     }
 
 
@@ -83,10 +121,11 @@ def compute_metrics(y_true: list[int], y_scores: list[float], threshold: float =
 
 
 class BenchmarkHarness:
-    def __init__(self) -> None:
+    def __init__(self, expected_schema_version: str = FEATURE_SCHEMA_VERSION_V2) -> None:
         self.rules_detector = RulesEngineDetector()
         self.anomaly_detector = IsolationForestDetector()
         self.graph_detector = GraphLaunderingDetector()
+        self.expected_schema_version = expected_schema_version
 
     def run_benchmark(
         self,
@@ -96,8 +135,9 @@ class BenchmarkHarness:
         """
         Executes leak-check, independent detector evaluation, and multi-detector ablations.
         """
-        # 1. Leakage verification
-        leakage_report = perform_leakage_check(transactions, ground_truth)
+        # 1. Leakage & schema verification
+        validate_evaluator_model_schema(self.anomaly_detector, self.expected_schema_version)
+        leakage_report = perform_leakage_check(transactions, ground_truth, schema_version=self.expected_schema_version)
         if not leakage_report["passed"]:
             raise RuntimeError(f"Data leakage detected during evaluation: {leakage_report['violations']}")
 
@@ -251,3 +291,81 @@ class BenchmarkHarness:
             },
             "typology_breakdown": per_typology,
         }
+
+
+def run_cohort_v2_benchmark(
+    seed: int = 202612,
+    split: str = "TEST",
+    detector: IsolationForestDetector | None = None,
+    threshold: float = 0.50,
+) -> dict[str, Any]:
+    """
+    Primary v2 evaluation runner using data_generator/cohort_v2.py,
+    FEATURE_SCHEMA_VERSION_V2 (2026.4, 21 features), customer-disjoint splits,
+    chronological history enforcement, and IsolationForestDetector v2 inference.
+    """
+    from data_generator.cohort_v2 import COHORT_SPECS, generate_cohort_v2_dataset
+
+    det = detector or IsolationForestDetector()
+    validate_evaluator_model_schema(det, FEATURE_SCHEMA_VERSION_V2)
+
+    occ_by_type = {s[0]: (s[2], s[3]) for s in COHORT_SPECS}
+    dataset = generate_cohort_v2_dataset(seed=seed)
+
+    train_cids = {r["customer_id"] for r in dataset["splits"]["TRAIN"]}
+    val_cids = {r["customer_id"] for r in dataset["splits"]["VAL"]}
+    test_cids = {r["customer_id"] for r in dataset["splits"]["TEST"]}
+    if (train_cids & val_cids) or (train_cids & test_cids) or (val_cids & test_cids):
+        raise RuntimeError("Customer-disjoint split violation detected in cohort_v2 dataset.")
+
+    items = dataset["splits"][split]
+    y_true: list[int] = []
+    y_scores: list[float] = []
+    y_pred_flags: list[int] = []
+    per_scenario: dict[str, dict[str, int]] = {}
+
+    for item in items:
+        stype = item["scenario_type"]
+        ctype, occ = occ_by_type[stype]
+        txns = item["transactions"]
+        timestamps = [t["timestamp"] for t in txns]
+        if timestamps != sorted(timestamps):
+            raise RuntimeError(f"Chronological ordering violation in {item['customer_id']}")
+
+        cutoff = item["alert_window_start_iso"]
+        aw_ids = {t["txn_id"] for t in txns if t["timestamp"] >= cutoff} or {t["txn_id"] for t in txns}
+        res = det.analyze_transactions(
+            txns,
+            has_historical_baseline=(stype != "COLD_START_BENIGN"),
+            alert_window_txn_ids=aw_ids,
+            owned_account_ids={item["account_id"]},
+            customer_context={"customer_type": ctype, "occupation": occ, "declared_income": 100000.0},
+        )
+        is_susp = 1 if item["is_suspicious"] else 0
+        flagged = 1 if bool(res.findings) else 0
+        y_true.append(is_susp)
+        y_scores.append(float(res.normalized_score or 0.0))
+        y_pred_flags.append(flagged)
+
+        bucket = per_scenario.setdefault(stype, {"total": 0, "flagged": 0, "suspicious": 0})
+        bucket["total"] += 1
+        bucket["suspicious"] += is_susp
+        bucket["flagged"] += flagged
+
+    metrics = compute_metrics(y_true, y_scores, threshold=threshold)
+    tp = sum(1 for yt, yp in zip(y_true, y_pred_flags) if yt == 1 and yp == 1)
+    fp = sum(1 for yt, yp in zip(y_true, y_pred_flags) if yt == 0 and yp == 1)
+    tn = sum(1 for yt, yp in zip(y_true, y_pred_flags) if yt == 0 and yp == 0)
+    fn = sum(1 for yt, yp in zip(y_true, y_pred_flags) if yt == 1 and yp == 0)
+    metrics["finding_confusion_matrix"] = {"TP": tp, "FP": fp, "TN": tn, "FN": fn}
+    metrics["finding_fpr"] = round(fp / max(fp + tn, 1), 4)
+    metrics["finding_recall"] = round(tp / max(tp + fn, 1), 4)
+    metrics["finding_precision"] = round(tp / max(tp + fp, 1), 4)
+    metrics["schema_version"] = FEATURE_SCHEMA_VERSION_V2
+    metrics["feature_count"] = len(FEATURE_NAMES_V2)
+    metrics["model_version"] = det.loaded_version
+    metrics["split"] = split
+    metrics["seed"] = seed
+    metrics["customers_evaluated"] = len(items)
+    metrics["per_scenario"] = per_scenario
+    return metrics

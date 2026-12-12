@@ -80,10 +80,12 @@ from .scenario_studio import (
     create_studio_transaction,
     create_studio_transactions_bulk,
     delete_studio_transaction,
+    get_studio_scenario_templates,
     import_studio_transactions_csv,
     list_custom_scenarios,
     query_studio_transactions,
     resolve_time_window,
+    simulate_custom_studio_scenario,
     update_studio_transaction,
 )
 from .schemas import (
@@ -100,6 +102,7 @@ from .schemas import (
     StudioInvestigationRunRequest,
     StudioOwnershipCreateRequest,
     StudioScenarioCreateRequest,
+    StudioSimulateRequest,
     StudioTransactionCreateRequest,
     StudioTransactionUpdateRequest,
 )
@@ -918,31 +921,19 @@ def _execute_database_first_investigation(
                   else ("MANUAL_REVIEW_REQUIRED" if policy_action in ("MANUAL_REVIEW_REQUIRED", "ANALYST_REVIEW_REQUIRED")
                         else "NO_SAR_REQUIRED"))
         )
+        from detection.evidence_pack import build_canonical_non_sar_evidence_pack
         result = {
             "status": case_status,
             "risk_score": analysis_run.composite_score,
             "risk_level": analysis_run.risk_tier,
             "masked_alert": masked_alert_payload,
-            "evidence_pack": {
-                "findings": [f.model_dump() for f in analysis_run.findings],
-                "verified_facts": {
-                    "kyc_verification_status": (enrichment.get("kyc") or {}).get("verification_status", "MISSING"),
-                    "account_count": len(accounts),
-                    "transaction_count": len(enrichment.get("transactions") or []),
-                },
-                "inferred_fund_flows": analysis_run.flow_matching,
-                "missing_information": readiness.get("missing_items") or [],
-                "multi_detector_summary": {
-                    "run_id": analysis_run.run_id,
-                    "snapshot_hash": analysis_run.snapshot_hash,
-                    "composite_score": analysis_run.composite_score,
-                    "risk_tier": analysis_run.risk_tier,
-                    "policy_action": policy_action,
-                    "rules_version": run_dict.get("rules_version"),
-                    "model_versions": run_dict.get("model_versions"),
-                    "detector_results": run_dict.get("detector_results"),
-                },
-            },
+            "evidence_pack": build_canonical_non_sar_evidence_pack(
+                analysis_run=run_dict,
+                enrichment=enrichment,
+                masked_alert=masked_alert_payload,
+                readiness=readiness,
+                accounts=accounts,
+            ),
             "retrieval_payload": {},
             "prompt_payload": {},
             "validation_payload": {"passed": True, "note": f"Policy decision: {policy_action}"},
@@ -1328,6 +1319,21 @@ def api_studio_create_scenario(
     return serialise(create_custom_scenario(req, actor_id=current_user["username"]))
 
 
+@app.get("/studio/templates")
+def api_studio_templates(
+    _: dict[str, str] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    return serialise(get_studio_scenario_templates())
+
+
+@app.post("/studio/simulate")
+def api_studio_simulate(
+    req: StudioSimulateRequest,
+    _: dict[str, str] = Depends(require_roles("analyst", "manager", "admin")),
+) -> dict[str, Any]:
+    return serialise(simulate_custom_studio_scenario(req, detector_service=multi_detector))
+
+
 @app.post("/studio/investigations")
 def api_studio_run_investigation(
     req: StudioInvestigationRunRequest,
@@ -1339,9 +1345,10 @@ def api_studio_run_investigation(
         window_start=req.window_start,
         window_end=req.window_end,
     )
+    baseline_lookback = max(int(req.lookback_days or 365), eff_days) if ws is not None else eff_days
     return _execute_database_first_investigation(
         customer_id=req.customer_id,
-        lookback_days=eff_days,
+        lookback_days=baseline_lookback,
         actor_username=current_user["username"],
         idempotency_key=req.idempotency_key,
         window_start=ws,
@@ -1435,12 +1442,19 @@ def create_new_case(
             else ("MANUAL_REVIEW_REQUIRED" if pol_act in ("MANUAL_REVIEW_REQUIRED", "ANALYST_REVIEW_REQUIRED")
                   else "NO_SAR_REQUIRED")
         )
+        from detection.evidence_pack import build_canonical_non_sar_evidence_pack
         result = {
             "status": case_status,
             "risk_score": analysis_run.composite_score,
             "risk_level": analysis_run.risk_tier,
             "masked_alert": masked_alert_payload,
-            "evidence_pack": {"findings": [f.model_dump() for f in analysis_run.findings]},
+            "evidence_pack": build_canonical_non_sar_evidence_pack(
+                analysis_run=run_dict,
+                enrichment=enrichment,
+                masked_alert=masked_alert_payload,
+                readiness=enrichment.get("readiness") if isinstance(enrichment, dict) else {},
+                accounts=(enrichment.get("customer_accounts") or enrichment.get("accounts") or []) if isinstance(enrichment, dict) else [],
+            ),
             "retrieval_payload": {},
             "prompt_payload": {},
             "validation_payload": {"passed": True, "note": f"Policy decision: {pol_act}"},

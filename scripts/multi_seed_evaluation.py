@@ -11,10 +11,47 @@ from typing import Any
 import numpy as np
 from scipy import stats
 
-from evaluation.evaluator import BenchmarkHarness
+from evaluation.evaluator import BenchmarkHarness, run_cohort_v2_benchmark
 from evaluation.synthetic_generator import generate_benchmark_dataset
+from ml.features import FEATURE_SCHEMA_VERSION_V2
 
-def run_multi_seed(seeds: list[int] = [42, 101, 202, 303, 404, 505, 606, 707, 808, 909]) -> dict[str, Any]:
+
+def run_multi_seed(
+    seeds: list[int] = [42, 101, 202, 303, 404, 505, 606, 707, 808, 909],
+    mode: str = "v2",
+) -> dict[str, Any]:
+    if mode == "v1_legacy":
+        return run_multi_seed_v1_legacy(seeds=seeds)
+
+    per_seed: list[dict[str, Any]] = []
+    for seed in seeds:
+        per_seed.append(run_cohort_v2_benchmark(seed=seed, split="TEST"))
+
+    prec_vals = np.array([r["finding_precision"] for r in per_seed], dtype=float)
+    rec_vals = np.array([r["finding_recall"] for r in per_seed], dtype=float)
+    fpr_vals = np.array([r["finding_fpr"] for r in per_seed], dtype=float)
+    pr_auc_vals = np.array([r["pr_auc"] for r in per_seed], dtype=float)
+    roc_auc_vals = np.array([r["roc_auc"] for r in per_seed], dtype=float)
+
+    return {
+        "mode": "v2",
+        "feature_schema_version": FEATURE_SCHEMA_VERSION_V2,
+        "dataset_generator": "data_generator.cohort_v2",
+        "seeds_evaluated": seeds,
+        "sample_count": len(seeds),
+        "metrics_summary": {
+            "precision_mean": round(float(np.mean(prec_vals)), 4),
+            "recall_mean": round(float(np.mean(rec_vals)), 4),
+            "fpr_mean": round(float(np.mean(fpr_vals)), 4),
+            "pr_auc_mean": round(float(np.mean(pr_auc_vals)), 4),
+            "roc_auc_mean": round(float(np.mean(roc_auc_vals)), 4),
+        },
+        "per_seed": per_seed,
+    }
+
+
+def run_multi_seed_v1_legacy(seeds: list[int] = [42, 101, 202, 303, 404, 505, 606, 707, 808, 909]) -> dict[str, Any]:
+    """Preserved historical v1 synthetic generator multi-seed comparison."""
     harness = BenchmarkHarness()
     models = ["rules_only", "anomaly_only", "graph_only", "hybrid_full"]
     metrics_keys = ["precision", "recall", "f1_score", "pr_auc", "roc_auc", "alert_rate"]

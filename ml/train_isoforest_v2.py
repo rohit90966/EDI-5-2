@@ -32,6 +32,8 @@ RANDOM_SEED_V2 = 202612
 ARTIFACT_DIR = Path(__file__).resolve().parent / "artifacts"
 V2_ARTIFACT_PATH = ARTIFACT_DIR / "isoforest_v2.pkl"
 V2_META_PATH = ARTIFACT_DIR / "isoforest_v2_meta.json"
+V2_CANDIDATE_ARTIFACT_PATH = ARTIFACT_DIR / "isoforest_v2_candidate.pkl"
+V2_CANDIDATE_META_PATH = ARTIFACT_DIR / "isoforest_v2_candidate_meta.json"
 MANIFEST_PATH = ROOT_DIR / "evaluation" / "dataset_v2_manifest.json"
 
 
@@ -69,8 +71,8 @@ def calibrate_ecdf_score(raw_score: float, sorted_benign_raw: np.ndarray) -> flo
 
 
 def train_and_save_v2_candidate(
-    artifact_path: Path = V2_ARTIFACT_PATH,
-    meta_path: Path = V2_META_PATH,
+    artifact_path: Path = V2_CANDIDATE_ARTIFACT_PATH,
+    meta_path: Path = V2_CANDIDATE_META_PATH,
     manifest_path: Path = MANIFEST_PATH,
     seed: int = RANDOM_SEED_V2,
 ) -> dict[str, Any]:

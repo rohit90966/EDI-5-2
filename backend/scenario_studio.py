@@ -366,6 +366,12 @@ def _prepare_transaction_row(session: Any, req: StudioTransactionCreateRequest) 
     txn_type = "debit" if is_debit else "credit"
     counterparty = to_acc if is_debit else from_acc
 
+    merged_meta = dict(req.metadata_json) if isinstance(req.metadata_json, dict) else {}
+    if req.sender_customer_id and req.sender_customer_id.strip():
+        merged_meta["originator_customer_id"] = req.sender_customer_id.strip()
+    if req.receiver_customer_id and req.receiver_customer_id.strip():
+        merged_meta["beneficiary_customer_id"] = req.receiver_customer_id.strip()
+
     return Transaction(
         txn_id=tid,
         account_id=primary_acc_id,
@@ -387,7 +393,7 @@ def _prepare_transaction_row(session: Any, req: StudioTransactionCreateRequest) 
         source_system="SCENARIO_STUDIO",
         purpose=req.purpose,
         description=req.description,
-        metadata_json=req.metadata_json,
+        metadata_json=merged_meta or None,
         is_demo=False,
     )
 
@@ -414,6 +420,7 @@ def _txn_to_dict(t: Transaction) -> dict[str, Any]:
         "purpose": t.purpose,
         "description": t.description,
         "source_system": t.source_system,
+        "metadata_json": t.metadata_json,
     }
 
 
@@ -737,3 +744,346 @@ def list_custom_scenarios() -> list[dict[str, Any]]:
             }
             for r in rows
         ]
+
+
+def get_studio_scenario_templates() -> list[dict[str, Any]]:
+    """Reusable positive and negative custom scenario templates for /studio/simulate."""
+    def _hist(acc: str, n: int = 8, amt: float = 3500.0, cp: str = "GROCERY_MART", ctry: str = "IN", ch: str = "UPI", start_day: int = 1) -> list[dict[str, Any]]:
+        return [
+            {
+                "txn_id": f"HIST_{acc}_{i}",
+                "from_account_id": acc,
+                "to_account_id": cp,
+                "amount": amt + (i % 3) * 200.0,
+                "currency": "INR",
+                "txn_type": "debit",
+                "channel": ch,
+                "destination_country": ctry,
+                "status": "SETTLED",
+                "timestamp": f"2026-09-{start_day + i * 3:02d}T12:00:00+00:00",
+            }
+            for i in range(n)
+        ]
+
+    return [
+        {
+            "template_id": "TPL_STRUCTURING",
+            "title": "Structuring / Smurfing Cash Deposits",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_STRUCT", "customer_type": "INDIVIDUAL", "occupation": "Self Employed", "declared_income": 45000},
+                "accounts": [{"account_id": "ACC_SIM_1", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_SIM_1", 8) + [
+                    {"txn_id": f"DEP_{k}", "from_account_id": f"CASH_{k}", "to_account_id": "ACC_SIM_1", "amount": 48500, "currency": "INR", "txn_type": "credit", "channel": "CASH_DEPOSIT", "transaction_type": "CASH_DEPOSIT", "destination_country": "IN", "status": "SETTLED", "timestamp": f"2026-10-0{k+1}T11:00:00+00:00"}
+                    for k in range(5)
+                ],
+                "target_transaction": {"txn_id": "DEP_TARGET", "from_account_id": "CASH_6", "to_account_id": "ACC_SIM_1", "amount": 49200, "currency": "INR", "txn_type": "credit", "channel": "CASH_DEPOSIT", "transaction_type": "CASH_DEPOSIT", "destination_country": "IN", "status": "SETTLED", "timestamp": "2026-10-07T11:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_CIRCULAR_FLOW",
+            "title": "Circular Flow (A -> B -> C -> A)",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_CIRC", "customer_type": "BUSINESS", "occupation": "Trading Shell", "declared_income": 200000},
+                "accounts": [{"account_id": "ACC_A", "account_type": "current"}],
+                "transaction_history": _hist("ACC_A", 6, 15000.0) + [
+                    {"txn_id": "C_1", "from_account_id": "ACC_A", "to_account_id": "ACC_B", "amount": 250000, "currency": "INR", "txn_type": "debit", "channel": "RTGS", "status": "SETTLED", "timestamp": "2026-10-05T10:00:00+00:00"},
+                    {"txn_id": "C_2", "from_account_id": "ACC_B", "to_account_id": "ACC_C", "amount": 245000, "currency": "INR", "txn_type": "debit", "channel": "RTGS", "status": "SETTLED", "timestamp": "2026-10-05T12:00:00+00:00"},
+                ],
+                "target_transaction": {"txn_id": "C_3", "from_account_id": "ACC_C", "to_account_id": "ACC_A", "amount": 240000, "currency": "INR", "txn_type": "credit", "channel": "RTGS", "status": "SETTLED", "timestamp": "2026-10-05T14:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_FAN_IN",
+            "title": "Fan-In Mule Consolidation",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_FANIN", "customer_type": "INDIVIDUAL", "occupation": "Student", "declared_income": 20000},
+                "accounts": [{"account_id": "ACC_MULE", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_MULE", 6, 1200.0) + [
+                    {"txn_id": f"FI_{k}", "from_account_id": f"SRC_{k}", "to_account_id": "ACC_MULE", "amount": 45000, "currency": "INR", "txn_type": "credit", "channel": "IMPS", "status": "SETTLED", "timestamp": f"2026-10-05T1{k}:00:00+00:00"}
+                    for k in range(6)
+                ],
+                "target_transaction": {"txn_id": "FI_OUT", "from_account_id": "ACC_MULE", "to_account_id": "KINGPIN_1", "amount": 260000, "currency": "INR", "txn_type": "debit", "channel": "WIRE", "destination_country": "AE", "status": "SETTLED", "timestamp": "2026-10-06T10:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_FAN_OUT",
+            "title": "Fan-Out Rapid Distribution",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_FANOUT", "customer_type": "BUSINESS", "occupation": "Agent", "declared_income": 150000},
+                "accounts": [{"account_id": "ACC_DIST", "account_type": "current"}],
+                "transaction_history": _hist("ACC_DIST", 6, 10000.0) + [
+                    {"txn_id": "FO_IN", "from_account_id": "FUNNEL_1", "to_account_id": "ACC_DIST", "amount": 500000, "currency": "INR", "txn_type": "credit", "channel": "RTGS", "status": "SETTLED", "timestamp": "2026-10-06T09:00:00+00:00"},
+                ] + [
+                    {"txn_id": f"FO_{k}", "from_account_id": "ACC_DIST", "to_account_id": f"MULE_{k}", "amount": 55000, "currency": "INR", "txn_type": "debit", "channel": "IMPS", "status": "SETTLED", "timestamp": f"2026-10-06T1{k}:00:00+00:00"}
+                    for k in range(6)
+                ],
+                "target_transaction": {"txn_id": "FO_7", "from_account_id": "ACC_DIST", "to_account_id": "MULE_7", "amount": 60000, "currency": "INR", "txn_type": "debit", "channel": "IMPS", "status": "SETTLED", "timestamp": "2026-10-06T17:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_LAYERING",
+            "title": "Rapid Pass-Through Layering",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_LAYER", "customer_type": "BUSINESS", "occupation": "Consulting", "declared_income": 100000},
+                "accounts": [{"account_id": "ACC_LAY", "account_type": "current"}],
+                "transaction_history": _hist("ACC_LAY", 6, 8000.0) + [
+                    {"txn_id": "LAY_IN", "from_account_id": "SHELL_SRC", "to_account_id": "ACC_LAY", "amount": 420000, "currency": "INR", "txn_type": "credit", "channel": "RTGS", "status": "SETTLED", "timestamp": "2026-10-06T10:00:00+00:00"},
+                ],
+                "target_transaction": {"txn_id": "LAY_OUT", "from_account_id": "ACC_LAY", "to_account_id": "OFFSHORE_DST", "amount": 405000, "currency": "INR", "txn_type": "debit", "channel": "WIRE", "destination_country": "KY", "status": "SETTLED", "timestamp": "2026-10-06T11:30:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_DORMANCY",
+            "title": "Dormant Account Sudden Activation",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_DORM", "customer_type": "INDIVIDUAL", "occupation": "Salaried Employee", "declared_income": 40000},
+                "accounts": [{"account_id": "ACC_DORM", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_DORM", 6, 1500.0, start_day=1),
+                "target_transaction": {"txn_id": "DORM_SURGE", "from_account_id": "ACC_DORM", "to_account_id": "NEW_OFFSHORE", "amount": 350000, "currency": "INR", "txn_type": "debit", "channel": "WIRE", "destination_country": "AE", "status": "SETTLED", "timestamp": "2026-12-20T02:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_VELOCITY_BURST",
+            "title": "Sudden Velocity Burst",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_VEL", "customer_type": "INDIVIDUAL", "occupation": "Salaried Employee", "declared_income": 60000},
+                "accounts": [{"account_id": "ACC_VEL", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_VEL", 8, 2000.0) + [
+                    {"txn_id": f"VB_{k}", "from_account_id": "ACC_VEL", "to_account_id": f"RECIP_{k}", "amount": 35000, "currency": "INR", "txn_type": "debit", "channel": "IMPS", "status": "SETTLED", "timestamp": f"2026-10-06T10:{k*5:02d}:00+00:00"}
+                    for k in range(7)
+                ],
+                "target_transaction": {"txn_id": "VB_TARGET", "from_account_id": "ACC_VEL", "to_account_id": "RECIP_8", "amount": 42000, "currency": "INR", "txn_type": "debit", "channel": "IMPS", "status": "SETTLED", "timestamp": "2026-10-06T10:45:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_BENEFICIARY_NOVELTY",
+            "title": "New Beneficiary & New High-Risk Corridor",
+            "expected_suspicious": True,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_BNOV", "customer_type": "INDIVIDUAL", "occupation": "Salaried Employee", "declared_income": 55000},
+                "accounts": [{"account_id": "ACC_BNOV", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_BNOV", 8, 3000.0, cp="DOMESTIC_SHOP", ctry="IN"),
+                "target_transaction": {"txn_id": "BNOV_TARGET", "from_account_id": "ACC_BNOV", "to_account_id": "NEW_PANAMA_BEN", "amount": 250000, "currency": "INR", "txn_type": "debit", "channel": "WIRE", "destination_country": "PA", "status": "SETTLED", "timestamp": "2026-10-06T03:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_LEGIT_SALARY",
+            "title": "Legitimate Salaried Customer",
+            "expected_suspicious": False,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_SAL", "customer_type": "INDIVIDUAL", "occupation": "Salaried Employee", "declared_income": 85000},
+                "accounts": [{"account_id": "ACC_SAL", "account_type": "savings"}],
+                "transaction_history": [
+                    {"txn_id": "SAL_1", "from_account_id": "EMPLOYER_1", "to_account_id": "ACC_SAL", "amount": 85000, "currency": "INR", "txn_type": "credit", "channel": "NEFT", "status": "SETTLED", "timestamp": "2026-09-01T10:00:00+00:00"},
+                    {"txn_id": "SAL_2", "from_account_id": "EMPLOYER_1", "to_account_id": "ACC_SAL", "amount": 85000, "currency": "INR", "txn_type": "credit", "channel": "NEFT", "status": "SETTLED", "timestamp": "2026-10-01T10:00:00+00:00"},
+                ] + _hist("ACC_SAL", 6, 2200.0),
+                "target_transaction": {"txn_id": "SAL_SPEND", "from_account_id": "ACC_SAL", "to_account_id": "GROCERY_MART", "amount": 2400, "currency": "INR", "txn_type": "debit", "channel": "UPI", "status": "SETTLED", "timestamp": "2026-10-05T14:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_PROPERTY_PURCHASE",
+            "title": "Legitimate Property Purchase (Loan Funded)",
+            "expected_suspicious": False,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_PROP", "customer_type": "INDIVIDUAL", "occupation": "Senior Executive", "declared_income": 250000},
+                "accounts": [{"account_id": "ACC_PROP", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_PROP", 8, 12000.0) + [
+                    {"txn_id": "LOAN_IN", "from_account_id": "HDFC_HOME_LOAN", "to_account_id": "ACC_PROP", "amount": 500000, "currency": "INR", "txn_type": "credit", "channel": "RTGS", "purpose": "LOAN_DISBURSEMENT", "status": "SETTLED", "timestamp": "2026-10-04T11:00:00+00:00"},
+                ],
+                "target_transaction": {"txn_id": "PROP_OUT", "from_account_id": "ACC_PROP", "to_account_id": "BUILDER_ESCROW", "amount": 490000, "currency": "INR", "txn_type": "debit", "channel": "RTGS", "purpose": "PROPERTY_PURCHASE", "status": "SETTLED", "timestamp": "2026-10-06T15:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_MEDICAL_EMERGENCY",
+            "title": "Legitimate Medical Emergency Surge",
+            "expected_suspicious": False,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_MED", "customer_type": "INDIVIDUAL", "occupation": "Salaried Employee", "declared_income": 90000},
+                "accounts": [{"account_id": "ACC_MED", "account_type": "savings"}],
+                "transaction_history": _hist("ACC_MED", 8, 4000.0, cp="APOLLO_HOSPITAL", ch="ONLINE"),
+                "target_transaction": {"txn_id": "MED_SURGE", "from_account_id": "ACC_MED", "to_account_id": "APOLLO_HOSPITAL", "amount": 180000, "currency": "INR", "txn_type": "debit", "channel": "ONLINE", "purpose": "MEDICAL", "status": "SETTLED", "timestamp": "2026-10-06T16:00:00+00:00"},
+            },
+        },
+        {
+            "template_id": "TPL_NORMAL_BUSINESS",
+            "title": "Normal SME Business Operations",
+            "expected_suspicious": False,
+            "payload": {
+                "customer_profile": {"customer_id": "SIM_BIZ", "customer_type": "BUSINESS", "occupation": "Wholesale Merchant", "declared_income": 450000},
+                "accounts": [{"account_id": "ACC_BIZ", "account_type": "current"}],
+                "transaction_history": _hist("ACC_BIZ", 8, 45000.0, cp="SUPPLIER_1", ch="NEFT"),
+                "target_transaction": {"txn_id": "BIZ_INV", "from_account_id": "ACC_BIZ", "to_account_id": "SUPPLIER_1", "amount": 52000, "currency": "INR", "txn_type": "debit", "channel": "NEFT", "purpose": "VENDOR_INVOICE", "status": "SETTLED", "timestamp": "2026-10-06T12:00:00+00:00"},
+            },
+        },
+    ]
+
+
+def simulate_custom_studio_scenario(
+    req: Any,
+    detector_service: Any,
+) -> dict[str, Any]:
+    """
+    Executes an ephemeral, DB-free custom AML simulation using the actual production
+    MultiDetectorService + CustomerBehaviorProfiler + canonical evidence pack.
+    """
+    from detection.evidence_pack import build_canonical_non_sar_evidence_pack
+    from graph.graph_builder import parse_timestamp_strict
+    from ml.customer_behavior_profiler import CustomerBehaviorProfiler
+
+    target_txn = dict(req.target_transaction or {})
+    if not target_txn.get("txn_id"):
+        target_txn["txn_id"] = f"SIM_TARGET_{uuid4().hex[:6]}"
+    target_ts = parse_timestamp_strict(target_txn.get("timestamp"))
+    if target_ts is None:
+        raise HTTPException(status_code=422, detail="target_transaction.timestamp must be a valid ISO-8601 timestamp.")
+    try:
+        target_amt = float(target_txn.get("amount", 0.0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="target_transaction.amount must be numeric.") from exc
+    if target_amt <= 0:
+        raise HTTPException(status_code=422, detail="target_transaction.amount must be strictly positive.")
+
+    ref_ts = parse_timestamp_strict(req.reference_timestamp) if req.reference_timestamp else target_ts
+    if req.reference_timestamp and ref_ts is None:
+        raise HTTPException(status_code=422, detail="reference_timestamp must be a valid ISO-8601 timestamp.")
+    assert ref_ts is not None
+
+    history = [dict(t) for t in (req.transaction_history or [])]
+    for idx, t in enumerate(history):
+        if parse_timestamp_strict(t.get("timestamp")) is None:
+            raise HTTPException(status_code=422, detail=f"transaction_history[{idx}].timestamp is invalid.")
+
+    all_txns = history + [target_txn]
+    all_txns = [
+        t for t in all_txns
+        if (parse_timestamp_strict(t.get("timestamp")) or ref_ts) <= ref_ts
+    ]
+    all_txns.sort(key=lambda t: (str(t.get("timestamp") or ""), str(t.get("txn_id") or "")))
+
+    cust_prof = dict(req.customer_profile or {})
+    cid = str(cust_prof.get("customer_id") or f"SIM_CUST_{uuid4().hex[:6]}")
+    cust_prof.setdefault("customer_id", cid)
+    cust_prof.setdefault("customer_type", "INDIVIDUAL")
+    cust_prof.setdefault("occupation", "Salaried Employee")
+    cust_prof.setdefault("declared_income", 60000.0)
+
+    accts = [dict(a) for a in (req.accounts or [])]
+    if not accts:
+        inferred_acc = str(target_txn.get("account_id") or target_txn.get("from_account_id") or target_txn.get("to_account_id") or "SIM_ACC_1")
+        accts = [{"account_id": inferred_acc, "account_type": "savings"}]
+    owned_ids = {str(a["account_id"]) for a in accts if a.get("account_id")}
+
+    ownership_aliases: dict[str, str] = {}
+    for rel in (req.ownership_relationships or []):
+        if rel.get("account_id") and rel.get("owner_id"):
+            ownership_aliases[str(rel["account_id"])] = str(rel["owner_id"])
+
+    aw_cutoff = ref_ts - timedelta(days=7)
+    aw_txns = [t for t in all_txns if (parse_timestamp_strict(t.get("timestamp")) or ref_ts) >= aw_cutoff]
+    prior_txns = [t for t in all_txns if (parse_timestamp_strict(t.get("timestamp")) or ref_ts) < aw_cutoff]
+    span_days = 0.0
+    if len(prior_txns) >= 2:
+        dts = [parse_timestamp_strict(t.get("timestamp")) for t in prior_txns]
+        dts = [d for d in dts if d is not None]
+        if len(dts) >= 2:
+            span_days = (max(dts) - min(dts)).total_seconds() / 86400.0
+    has_hist = len(prior_txns) >= 5 and span_days >= 21.0
+
+    profiler = CustomerBehaviorProfiler(peer_scorer=getattr(detector_service.anomaly_detector, "peer_scorer", None))
+    behav_profile = profiler.profile_transaction(
+        target_txn,
+        all_txns,
+        as_of_time=ref_ts.isoformat(),
+        owned_account_ids=owned_ids,
+        customer_context=cust_prof,
+        ownership_aliases=ownership_aliases or None,
+    )
+
+    enrichment = {
+        "customer_found": True,
+        "customer_profile": cust_prof,
+        "kyc": {"verification_status": "VERIFIED", "address_verification_status": "VERIFIED"},
+        "customer_accounts": accts,
+        "accounts": accts,
+        "network_accounts": accts,
+        "transactions": all_txns,
+        "network_transactions": all_txns,
+        "alert_window_transactions": aw_txns,
+        "alert_window_transaction_count": len(aw_txns),
+        "alert_window_total_inflow": sum(float(t.get("amount") or 0) for t in aw_txns if t.get("txn_type") == "credit"),
+        "alert_window_total_outflow": sum(float(t.get("amount") or 0) for t in aw_txns if t.get("txn_type") == "debit"),
+        "historical_avg": float(cust_prof.get("declared_income") or 60000.0),
+        "observed_months_count": 3 if has_hist else 0,
+        "has_historical_baseline": has_hist,
+        "prior_txn_count": len(prior_txns),
+        "prior_history_span_days": round(span_days, 2),
+        "dominant_destination_country": str(target_txn.get("destination_country") or target_txn.get("country") or "IN"),
+        "readiness": {"missing_items": []},
+        "behavioural_profile": behav_profile,
+    }
+    alert_payload = {
+        "alert_id": f"SIM_{uuid4().hex[:8].upper()}",
+        "customer_id": cid,
+        "customer_profile": cust_prof["occupation"],
+        "customer_financials": {
+            "declared_monthly_income": cust_prof["declared_income"],
+            "avg_monthly_deposits_12m": cust_prof["declared_income"],
+            "observed_months_count": enrichment["observed_months_count"],
+        },
+        "transactions": {
+            "transaction_count": len(aw_txns),
+            "total_amount": enrichment["alert_window_total_inflow"] + enrichment["alert_window_total_outflow"],
+            "time_window_days": 7,
+            "destination_country": enrichment["dominant_destination_country"],
+            "lookback_days": req.lookback_days,
+        },
+    }
+
+    run = detector_service.run_analysis(
+        alert_payload=alert_payload,
+        enrichment=enrichment,
+        as_of_time=ref_ts.isoformat(),
+        case_id=f"SIM_CASE_{uuid4().hex[:8]}",
+        record_ledger=False,
+    )
+    run_dict = run.model_dump()
+    evidence_pack = build_canonical_non_sar_evidence_pack(
+        analysis_run=run_dict,
+        enrichment=enrichment,
+        readiness=enrichment["readiness"],
+        accounts=accts,
+    )
+    det_res = run_dict.get("detector_results") or {}
+    return {
+        "rule_engine": det_res.get("rules_engine") or {},
+        "isolation_forest": det_res.get("isolation_forest") or {},
+        "peer_robust": {
+            "cohort": (behav_profile.get("history_quality") or {}).get("cohort"),
+            "findings": [f for f in (det_res.get("isolation_forest") or {}).get("findings", [])],
+        },
+        "graph_detector": det_res.get("graph_detector") or {},
+        "behavioural_profile": run.behavioural_profile or behav_profile,
+        "hybrid_aggregation": {
+            "composite_score": run.composite_score,
+            "risk_tier": run.risk_tier,
+            "weights": {"rules_engine": 0.35, "isolation_forest": 0.25, "graph_detector": 0.40},
+            "warnings": run.warnings,
+        },
+        "policy_decision": run.policy_decision.model_dump(),
+        "evidence_pack": evidence_pack,
+        "historical_baseline": {
+            "prior_txn_count": len(prior_txns),
+            "history_span_days": round(span_days, 2),
+            "has_historical_baseline": has_hist,
+            "confidence": behav_profile.get("confidence", 0.0),
+        },
+        "escalation_explanation": " ".join(run.policy_decision.rationale),
+    }
+

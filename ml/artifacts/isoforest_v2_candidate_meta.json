@@ -1,0 +1,120 @@
+{
+  "model_version": "isoforest-v2.0-segmented",
+  "feature_schema_version": "2026.4",
+  "feature_names": [
+    "amount_log_inr",
+    "amount_to_median_ratio",
+    "amount_mad_zscore",
+    "rolling_count_24h",
+    "velocity_ratio_24h_to_30d",
+    "rolling_count_7d",
+    "amount_7d_to_30d_ratio",
+    "rolling_count_30d",
+    "rolling_amount_30d_log_inr",
+    "unique_counterparties_30d",
+    "new_counterparties_ratio_30d",
+    "velocity_txns_per_day",
+    "hour_sin",
+    "hour_cos",
+    "day_of_week",
+    "inflow_outflow_ratio",
+    "is_cross_border",
+    "cash_txn_ratio_30d",
+    "channel_diversity_30d",
+    "dormancy_gap_days",
+    "burst_concentration_ratio"
+  ],
+  "feature_count": 21,
+  "file_sha256": "2a34650959c8c462f4aeac10fa72b798dbe0a7d31ee7d061288577a86ef92f97",
+  "contamination": 0.015,
+  "random_state": 202612,
+  "total_train_benign_windows": 20798,
+  "train_cohort_counts": {
+    "INDIVIDUAL_RETAIL": 8594,
+    "MICRO_UPI_MERCHANT": 2938,
+    "SME_CORPORATE_PG": 7891,
+    "CROSS_BORDER_TRADE": 1375
+  },
+  "dataset_manifest": {
+    "generated_at": "2026-12-11T14:11:12.130134+00:00",
+    "seed": 202612,
+    "feature_schema_version": "2026.4",
+    "feature_names": [
+      "amount_log_inr",
+      "amount_to_median_ratio",
+      "amount_mad_zscore",
+      "rolling_count_24h",
+      "velocity_ratio_24h_to_30d",
+      "rolling_count_7d",
+      "amount_7d_to_30d_ratio",
+      "rolling_count_30d",
+      "rolling_amount_30d_log_inr",
+      "unique_counterparties_30d",
+      "new_counterparties_ratio_30d",
+      "velocity_txns_per_day",
+      "hour_sin",
+      "hour_cos",
+      "day_of_week",
+      "inflow_outflow_ratio",
+      "is_cross_border",
+      "cash_txn_ratio_30d",
+      "channel_diversity_30d",
+      "dormancy_gap_days",
+      "burst_concentration_ratio"
+    ],
+    "total_customers": 850,
+    "total_transaction_windows": 38821,
+    "cohort_window_counts": {
+      "SALARIED_RETAIL": 9514,
+      "FREELANCER_CONSULTANT": 1429,
+      "MICRO_UPI_RETAIL": 4955,
+      "AFFLUENT_SALARIED": 2006,
+      "SEASONAL_SME_RETAIL": 3808,
+      "CASH_INTENSIVE_WHOLESALE": 1350,
+      "PAYMENT_GATEWAY_MERCHANT": 5989,
+      "CORPORATE_PAYROLL_TREASURY": 1478,
+      "IMPORT_EXPORT_TRADER": 1420,
+      "COLD_START_BENIGN": 197,
+      "LEGIT_PROPERTY_OR_MEDICAL": 900,
+      "LEGIT_FAMILIAR_REMITTANCE_SURGE": 700,
+      "LEGIT_DORMANT_RETURN": 160,
+      "LEGIT_NEW_SUPPLIER_BUSINESS": 325,
+      "SUSPICIOUS_STRUCTURING_SMURFING": 851,
+      "SUSPICIOUS_LAYERING_PASS_THROUGH": 702,
+      "SUSPICIOUS_VELOCITY_BURST": 601,
+      "SUSPICIOUS_CIRCULAR_FLOW": 360,
+      "SUSPICIOUS_FAN_IN": 413,
+      "SUSPICIOUS_FAN_OUT": 463,
+      "SUSPICIOUS_BENEFICIARY_GEO_ANOMALY": 600,
+      "SUSPICIOUS_DORMANT_ACTIVATION": 320,
+      "SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING": 280
+    },
+    "splits": {
+      "TRAIN": {
+        "customers": 526,
+        "benign_customers": 403,
+        "suspicious_customers": 123,
+        "transaction_windows": 23731
+      },
+      "VAL": {
+        "customers": 162,
+        "benign_customers": 126,
+        "suspicious_customers": 36,
+        "transaction_windows": 7577
+      },
+      "TEST": {
+        "customers": 162,
+        "benign_customers": 126,
+        "suspicious_customers": 36,
+        "transaction_windows": 7513
+      }
+    },
+    "leakage_guarantees": [
+      "Strict customer_id disjoint partitioning across TRAIN / VAL / TEST",
+      "Per-customer isolated sliding history extraction (zero cross-customer timeline pooling)",
+      "Temporal out-of-time shift (+7d VAL, +14d TEST)",
+      "Unsupervised IF models trained exclusively on benign TRAIN customers"
+    ]
+  },
+  "trained_at": "2026-12-11T14:11:29.068785+00:00"
+}

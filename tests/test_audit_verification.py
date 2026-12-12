@@ -179,8 +179,8 @@ def test_isolation_forest_extreme_outlier_handling() -> None:
 
 def test_isolation_forest_duplicate_transactions() -> None:
     detector = IsolationForestDetector()
-    # Duplicate transactions with identical timestamps and amounts
-    txns = [
+    # Duplicate T1 + T2..T5 = 5 unique transactions (max 4 strictly prior -> PARTIAL, duplicates cannot inflate history)
+    txns_five_unique = [
         {"txn_id": "T1", "amount": 5000, "timestamp": "2026-01-01T10:00:00Z"},
         {"txn_id": "T1", "amount": 5000, "timestamp": "2026-01-01T10:00:00Z"},
         {"txn_id": "T2", "amount": 5000, "timestamp": "2026-01-02T10:00:00Z"},
@@ -188,9 +188,23 @@ def test_isolation_forest_duplicate_transactions() -> None:
         {"txn_id": "T4", "amount": 5000, "timestamp": "2026-01-04T10:00:00Z"},
         {"txn_id": "T5", "amount": 5000, "timestamp": "2026-01-05T10:00:00Z"},
     ]
-    # Must process without NaN or divide-by-zero crashes
-    res = detector.analyze_transactions(txns)
-    assert res.status == DetectorStatus.COMPLETE
+    res_five = detector.analyze_transactions(txns_five_unique)
+    assert res_five.status == DetectorStatus.PARTIAL
+
+    # Tied timestamps: 6 transactions sharing the same timestamp have 0 strictly earlier -> PARTIAL
+    txns_tied = [
+        {"txn_id": f"TIED_{i}", "amount": 5000, "timestamp": "2026-01-01T10:00:00Z"}
+        for i in range(6)
+    ]
+    res_tied = detector.analyze_transactions(txns_tied)
+    assert res_tied.status == DetectorStatus.PARTIAL
+
+    # Adding T6 gives 5 strictly earlier valid transactions -> COMPLETE without NaN/crash
+    txns_six_unique = txns_five_unique + [
+        {"txn_id": "T6", "amount": 5000, "timestamp": "2026-01-06T10:00:00Z"},
+    ]
+    res_six = detector.analyze_transactions(txns_six_unique)
+    assert res_six.status == DetectorStatus.COMPLETE
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -291,8 +305,8 @@ def test_aggregator_all_combinations() -> None:
 
 def test_policy_engine_multiple_rules_override() -> None:
     policy = AmlPolicyEngine()
-    # Even if score is below 0.50 (e.g. 0.45), having 2 rules triggered makes case SAR draft eligible
-    findings = [
+    # Two MEDIUM rules below composite 0.50 must NOT auto-qualify for SAR draft (AUD-AGG-002)
+    med_findings = [
         DetectionFinding(finding_id="F1", run_id="", detector_id="rules_engine", detector_version="v1", finding_code="AML-001", typology="Structuring", severity=Severity.MEDIUM, score=0.45, reason="Rule 1", reason_code="R1"),
         DetectionFinding(finding_id="F2", run_id="", detector_id="rules_engine", detector_version="v1", finding_code="AML-002", typology="Velocity", severity=Severity.MEDIUM, score=0.45, reason="Rule 2", reason_code="R2"),
     ]
@@ -304,9 +318,18 @@ def test_policy_engine_multiple_rules_override() -> None:
         data_quality_warnings=[],
         reason_codes=["R1", "R2"],
     )
-    decision = policy.evaluate(comp, findings)
-    assert decision.is_sar_draft_eligible is True
-    assert decision.action == PolicyAction.SAR_DRAFT_ELIGIBLE
+    med_decision = policy.evaluate(comp, med_findings)
+    assert med_decision.is_sar_draft_eligible is False
+    assert med_decision.action == PolicyAction.ANALYST_REVIEW_REQUIRED
+
+    # Two HIGH rules below composite 0.50 DO qualify for SAR draft
+    high_findings = [
+        DetectionFinding(finding_id="F1", run_id="", detector_id="rules_engine", detector_version="v1", finding_code="AML-001", typology="Structuring", severity=Severity.HIGH, score=0.45, reason="Rule 1", reason_code="R1"),
+        DetectionFinding(finding_id="F2", run_id="", detector_id="rules_engine", detector_version="v1", finding_code="AML-002", typology="Velocity", severity=Severity.HIGH, score=0.45, reason="Rule 2", reason_code="R2"),
+    ]
+    high_decision = policy.evaluate(comp, high_findings)
+    assert high_decision.is_sar_draft_eligible is True
+    assert high_decision.action == PolicyAction.SAR_DRAFT_ELIGIBLE
 
 
 # ═══════════════════════════════════════════════════════════════════════

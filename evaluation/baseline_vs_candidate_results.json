@@ -1,0 +1,273 @@
+{
+  "note": "Synthetic evaluation metrics only; not real-world banking production performance.",
+  "seeds": [
+    42,
+    101,
+    202
+  ],
+  "baseline_artifact": "D:\\Hackathon\\HB\\ml\\artifacts\\isoforest_v2.pkl",
+  "candidate_artifact": "D:\\Hackathon\\HB\\ml\\artifacts\\isoforest_v2_candidate.pkl",
+  "baseline_summary": {
+    "precision_mean": 0.5538,
+    "precision_std": 0.0,
+    "recall_mean": 1.0,
+    "recall_std": 0.0,
+    "f1_mean": 0.7129,
+    "f1_std": 0.0,
+    "fpr_mean": 0.2302,
+    "fpr_std": 0.0,
+    "fnr_mean": 0.0,
+    "fnr_std": 0.0,
+    "pr_auc_mean": 0.9207,
+    "pr_auc_std": 0.0028,
+    "roc_auc_mean": 0.9683,
+    "roc_auc_std": 0.0018,
+    "ml_only_pr_auc_mean": 0.9951,
+    "ml_only_pr_auc_std": 0.0043,
+    "ml_only_roc_auc_mean": 0.9986,
+    "ml_only_roc_auc_std": 0.0012,
+    "alerts_per_1000_customers_mean": 401.23,
+    "alerts_per_1000_customers_std": 0.0,
+    "hard_negative_fpr_mean": 0.5833,
+    "hard_negative_fpr_std": 0.0,
+    "mean_latency_ms_mean": 175.7967,
+    "mean_latency_ms_std": 10.9199,
+    "evidence_completeness_rate_mean": 0.0,
+    "evidence_completeness_rate_std": 0.0
+  },
+  "candidate_summary": {
+    "precision_mean": 0.5538,
+    "precision_std": 0.0,
+    "recall_mean": 1.0,
+    "recall_std": 0.0,
+    "f1_mean": 0.7129,
+    "f1_std": 0.0,
+    "fpr_mean": 0.2302,
+    "fpr_std": 0.0,
+    "fnr_mean": 0.0,
+    "fnr_std": 0.0,
+    "pr_auc_mean": 0.9209,
+    "pr_auc_std": 0.0026,
+    "roc_auc_mean": 0.9683,
+    "roc_auc_std": 0.0018,
+    "ml_only_pr_auc_mean": 0.9897,
+    "ml_only_pr_auc_std": 0.0071,
+    "ml_only_roc_auc_mean": 0.9971,
+    "ml_only_roc_auc_std": 0.0019,
+    "alerts_per_1000_customers_mean": 401.23,
+    "alerts_per_1000_customers_std": 0.0,
+    "hard_negative_fpr_mean": 0.5833,
+    "hard_negative_fpr_std": 0.0,
+    "mean_latency_ms_mean": 189.3033,
+    "mean_latency_ms_std": 22.4909,
+    "evidence_completeness_rate_mean": 1.0,
+    "evidence_completeness_rate_std": 0.0
+  },
+  "behavioural_evaluation": {
+    "checks": {
+      "amount_deviation_detected": true,
+      "familiar_beneficiary_low_novelty": true,
+      "familiar_country_low_novelty": true,
+      "new_beneficiary_high_novelty": true,
+      "new_country_high_novelty": true,
+      "new_channel_detected": true,
+      "off_hour_temporal_detected": true,
+      "single_outlier_no_drift": true,
+      "empty_history_insufficient_data": true
+    },
+    "correctness_rate": 1.0
+  },
+  "baseline_last_seed_detail": {
+    "customers_evaluated": 162,
+    "confusion_matrix": {
+      "TP": 36,
+      "FP": 29,
+      "TN": 97,
+      "FN": 0
+    },
+    "precision": 0.5538,
+    "recall": 1.0,
+    "f1": 0.7129,
+    "fpr": 0.2302,
+    "fnr": 0.0,
+    "pr_auc": 0.9206,
+    "roc_auc": 0.9683,
+    "ml_only_pr_auc": 1.0,
+    "ml_only_roc_auc": 1.0,
+    "alerts_per_1000_customers": 401.23,
+    "hard_negative_fpr": 0.5833,
+    "hard_negative_count": 48,
+    "mean_latency_ms": 163.95,
+    "evidence_completeness_rate": 0.0,
+    "per_scenario_rate": {
+      "SALARIED_RETAIL": 0.0,
+      "FREELANCER_CONSULTANT": 0.0,
+      "MICRO_UPI_RETAIL": 0.0,
+      "AFFLUENT_SALARIED": 0.0,
+      "SEASONAL_SME_RETAIL": 1.0,
+      "CASH_INTENSIVE_WHOLESALE": 0.0,
+      "PAYMENT_GATEWAY_MERCHANT": 1.0,
+      "CORPORATE_PAYROLL_TREASURY": 0.0,
+      "IMPORT_EXPORT_TRADER": 0.125,
+      "COLD_START_BENIGN": 0.0,
+      "LEGIT_PROPERTY_OR_MEDICAL": 1.0,
+      "LEGIT_FAMILIAR_REMITTANCE_SURGE": 1.0,
+      "LEGIT_DORMANT_RETURN": 0.0,
+      "LEGIT_NEW_SUPPLIER_BUSINESS": 0.0,
+      "SUSPICIOUS_STRUCTURING_SMURFING": 1.0,
+      "SUSPICIOUS_LAYERING_PASS_THROUGH": 1.0,
+      "SUSPICIOUS_VELOCITY_BURST": 1.0,
+      "SUSPICIOUS_CIRCULAR_FLOW": 1.0,
+      "SUSPICIOUS_FAN_IN": 1.0,
+      "SUSPICIOUS_FAN_OUT": 1.0,
+      "SUSPICIOUS_BENEFICIARY_GEO_ANOMALY": 1.0,
+      "SUSPICIOUS_DORMANT_ACTIVATION": 1.0,
+      "SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING": 1.0
+    },
+    "by_cohort": {
+      "INDIVIDUAL_RETAIL": {
+        "tp": 20,
+        "fp": 4,
+        "tn": 60,
+        "fn": 0,
+        "total": 84
+      },
+      "MICRO_UPI_MERCHANT": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 14,
+        "fn": 0,
+        "total": 14
+      },
+      "SME_CORPORATE_PG": {
+        "tp": 12,
+        "fp": 20,
+        "tn": 16,
+        "fn": 0,
+        "total": 48
+      },
+      "CROSS_BORDER_TRADE": {
+        "tp": 4,
+        "fp": 5,
+        "tn": 7,
+        "fn": 0,
+        "total": 16
+      }
+    },
+    "cold_start": {
+      "tp": 0,
+      "fp": 0,
+      "tn": 6,
+      "fn": 0
+    },
+    "established": {
+      "tp": 36,
+      "fp": 29,
+      "tn": 91,
+      "fn": 0
+    },
+    "schema_version": "2026.4",
+    "model_version": "isoforest-v2.0-segmented"
+  },
+  "candidate_last_seed_detail": {
+    "customers_evaluated": 162,
+    "confusion_matrix": {
+      "TP": 36,
+      "FP": 29,
+      "TN": 97,
+      "FN": 0
+    },
+    "precision": 0.5538,
+    "recall": 1.0,
+    "f1": 0.7129,
+    "fpr": 0.2302,
+    "fnr": 0.0,
+    "pr_auc": 0.9206,
+    "roc_auc": 0.9683,
+    "ml_only_pr_auc": 0.9978,
+    "ml_only_roc_auc": 0.9993,
+    "alerts_per_1000_customers": 401.23,
+    "hard_negative_fpr": 0.5833,
+    "hard_negative_count": 48,
+    "mean_latency_ms": 206.38,
+    "evidence_completeness_rate": 1.0,
+    "per_scenario_rate": {
+      "SALARIED_RETAIL": 0.0,
+      "FREELANCER_CONSULTANT": 0.0,
+      "MICRO_UPI_RETAIL": 0.0,
+      "AFFLUENT_SALARIED": 0.0,
+      "SEASONAL_SME_RETAIL": 1.0,
+      "CASH_INTENSIVE_WHOLESALE": 0.0,
+      "PAYMENT_GATEWAY_MERCHANT": 1.0,
+      "CORPORATE_PAYROLL_TREASURY": 0.0,
+      "IMPORT_EXPORT_TRADER": 0.125,
+      "COLD_START_BENIGN": 0.0,
+      "LEGIT_PROPERTY_OR_MEDICAL": 1.0,
+      "LEGIT_FAMILIAR_REMITTANCE_SURGE": 1.0,
+      "LEGIT_DORMANT_RETURN": 0.0,
+      "LEGIT_NEW_SUPPLIER_BUSINESS": 0.0,
+      "SUSPICIOUS_STRUCTURING_SMURFING": 1.0,
+      "SUSPICIOUS_LAYERING_PASS_THROUGH": 1.0,
+      "SUSPICIOUS_VELOCITY_BURST": 1.0,
+      "SUSPICIOUS_CIRCULAR_FLOW": 1.0,
+      "SUSPICIOUS_FAN_IN": 1.0,
+      "SUSPICIOUS_FAN_OUT": 1.0,
+      "SUSPICIOUS_BENEFICIARY_GEO_ANOMALY": 1.0,
+      "SUSPICIOUS_DORMANT_ACTIVATION": 1.0,
+      "SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING": 1.0
+    },
+    "by_cohort": {
+      "INDIVIDUAL_RETAIL": {
+        "tp": 20,
+        "fp": 4,
+        "tn": 60,
+        "fn": 0,
+        "total": 84
+      },
+      "MICRO_UPI_MERCHANT": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 14,
+        "fn": 0,
+        "total": 14
+      },
+      "SME_CORPORATE_PG": {
+        "tp": 12,
+        "fp": 20,
+        "tn": 16,
+        "fn": 0,
+        "total": 48
+      },
+      "CROSS_BORDER_TRADE": {
+        "tp": 4,
+        "fp": 5,
+        "tn": 7,
+        "fn": 0,
+        "total": 16
+      }
+    },
+    "cold_start": {
+      "tp": 0,
+      "fp": 0,
+      "tn": 6,
+      "fn": 0
+    },
+    "established": {
+      "tp": 36,
+      "fp": 29,
+      "tn": 91,
+      "fn": 0
+    },
+    "schema_version": "2026.4",
+    "model_version": "isoforest-v2.0-segmented"
+  },
+  "promotion_gates": {
+    "zero_leakage": true,
+    "schema_compatible": true,
+    "no_f1_or_recall_regression": true,
+    "hard_negative_fpr_bounded": false,
+    "multi_seed_stability": true,
+    "meaningful_improvement": true
+  },
+  "promotion_decision": "RETAIN_BASELINE"
+}

@@ -28,6 +28,14 @@ const STATUS_BADGE_CLASS = (st) => {
   return 'bg-slate-100 text-slate-700 border-slate-200';
 };
 
+const BEHAV_LEVEL_BADGE = (lvl) => {
+  const l = String(lvl || 'UNAVAILABLE').toUpperCase();
+  if (l === 'EXTREME' || l === 'CRITICAL' || l === 'HIGH') return 'bg-rose-100 text-rose-800 border-rose-200';
+  if (l === 'ELEVATED' || l === 'MODERATE' || l === 'MEDIUM' || l === 'DETECTED' || l === 'NEW') return 'bg-amber-100 text-amber-800 border-amber-200';
+  if (l === 'LOW' || l === 'NORMAL' || l === 'NONE' || l === 'FAMILIAR' || l === 'MATURE' || l === 'SUFFICIENT' || l === 'PERSONAL') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+  return 'bg-slate-100 text-slate-600 border-slate-200';
+};
+
 // ─────────────────────────────────────────────────────────────
 // CYTOSCAPE.JS INTERACTIVE TRANSACTION GRAPH
 // ─────────────────────────────────────────────────────────────
@@ -783,6 +791,14 @@ function InvestigationStudio({ caseData, onBack, onRefresh, token }) {
   const finalSar = fullData.final_sar || {};
   const narrative = finalSar.narrative || '';
   const policyDec = run.policy_decision || {};
+  const behav = fullData.evidence_pack?.behavioural_profile
+    || payload.evidence_pack?.behavioural_profile
+    || run.behavioural_profile
+    || enrichment.behavioural_profile
+    || payload.behavioural_profile
+    || null;
+  const isoDet = detectorResults.isolation_forest || {};
+  const peerDrivers = isoDet.peer_drivers || isoDet.evidence?.peer_drivers || behav?.peer_drivers || [];
 
   const hybridScore = typeof fullData.risk_score === 'number' ? fullData.risk_score : (typeof run.composite_score === 'number' ? run.composite_score : null);
   const riskTier = fullData.risk_level || run.risk_tier || 'UNKNOWN';
@@ -887,6 +903,7 @@ function InvestigationStudio({ caseData, onBack, onRefresh, token }) {
       <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-slate-200 shadow-xs">
         {[
           { id: 'overview', label: 'Overview & Risk Breakdown' },
+          { id: 'behaviour', label: `Behavioural Intelligence${behav?.history_quality?.status ? ` (${behav.history_quality.status})` : ''}` },
           { id: 'kyc', label: 'Customer, KYC & Flow Matching' },
           { id: 'graph', label: 'Interactive Transaction Graph' },
           { id: 'findings', label: `Detector Findings (${findings.length}) & Timeline` },
@@ -967,6 +984,266 @@ function InvestigationStudio({ caseData, onBack, onRefresh, token }) {
               </div>
             </div>
           </div>
+
+          {/* Overview Behavioural Intelligence Snapshot */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Customer Behavioural Intelligence Snapshot</h3>
+                <p className="text-[11px] text-slate-500">Supporting point-in-time personal baseline &amp; peer shrinkage analysis (contextual intelligence; does not alter 0.35 / 0.25 / 0.40 engine weights)</p>
+              </div>
+              <button onClick={() => setStudioTab('behaviour')} className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold text-xs">
+                Inspect Full Behavioural Profile &rarr;
+              </button>
+            </div>
+            {behav ? (
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+                {[
+                  {
+                    title: 'History Maturity',
+                    lvl: behav.history_quality?.status,
+                    val: `${behav.history_quality?.prior_transaction_count ?? 0} prior txns (${behav.history_quality?.history_span_days ?? 0}d)`,
+                    sub: `${behav.history_quality?.evidence_source || 'N/A'} • wt ${(behav.history_quality?.personal_weight ?? 0).toFixed(2)}`,
+                  },
+                  {
+                    title: 'Amount Deviation',
+                    lvl: behav.amount_deviation?.level,
+                    val: behav.amount_deviation?.observed_value != null ? CURRENCY_FMT(behav.amount_deviation.observed_value) : 'N/A',
+                    sub: behav.amount_deviation?.historical_baseline != null ? `Base ${CURRENCY_FMT(behav.amount_deviation.historical_baseline)} (${behav.amount_deviation?.ratio_to_baseline ?? '—'}x)` : 'Baseline insufficient',
+                  },
+                  {
+                    title: 'Frequency / Velocity',
+                    lvl: behav.frequency_deviation?.level,
+                    val: `${behav.frequency_deviation?.observed_24h_count ?? 0} / 24h • ${behav.frequency_deviation?.observed_7d_count ?? 0} / 7d`,
+                    sub: behav.frequency_deviation?.burst_ratio_24h != null ? `24h Burst ${behav.frequency_deviation.burst_ratio_24h}x` : 'Baseline insufficient',
+                  },
+                  {
+                    title: 'Beneficiary & HHI',
+                    lvl: behav.beneficiary_novelty?.level,
+                    val: behav.beneficiary_novelty?.is_first_time ? 'First-Time Counterparty' : (behav.beneficiary_novelty?.observed_value || 'N/A'),
+                    sub: `HHI: ${behav.beneficiary_concentration?.historical_baseline ?? 'N/A'} (${behav.beneficiary_concentration?.unique_beneficiaries ?? 0} unique)`,
+                  },
+                  {
+                    title: 'Geography & Channel',
+                    lvl: behav.country_novelty?.level,
+                    val: `${behav.country_novelty?.observed_value || 'N/A'} (${behav.country_novelty?.is_new_country ? 'New' : 'Familiar'})`,
+                    sub: `Ch: ${behav.channel_novelty?.observed_value || 'N/A'} (${behav.channel_novelty?.is_new_channel ? 'New' : 'Familiar'})`,
+                  },
+                  {
+                    title: 'Behavioural Drift',
+                    lvl: behav.drift_signal?.level,
+                    val: behav.drift_signal?.level || 'N/A',
+                    sub: behav.drift_signal?.amount_shift_ratio != null ? `Amt shift ${behav.drift_signal.amount_shift_ratio}x • Dormancy ${behav.dormancy_change?.observed_value ?? '—'}d` : (behav.dormancy_change?.observed_value != null ? `Gap ${behav.dormancy_change.observed_value}d` : 'Short/long history insufficient'),
+                  },
+                ].map((c, idx) => (
+                  <div key={idx} className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">{c.title}</span>
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(c.lvl)}`}>{c.lvl || 'N/A'}</span>
+                    </div>
+                    <div className="font-bold text-slate-900 truncate" title={String(c.val)}>{c.val}</div>
+                    <div className="text-[10px] text-slate-500 truncate" title={String(c.sub)}>{c.sub}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                No backend <code>behavioural_profile</code> was attached to this investigation run (either no settled alert-window transaction was present or historical context was unavailable).
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB B1: DETAILED BEHAVIOURAL INTELLIGENCE */}
+      {studioTab === 'behaviour' && (
+        <div className="space-y-5 text-xs">
+          {!behav ? (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-amber-900 space-y-2">
+              <div className="font-bold text-sm">Behavioural Profile Unavailable (INSUFFICIENT_DATA)</div>
+              <p>The backend did not attach a <code>behavioural_profile</code> for this case. Ensure at least one settled transaction falls inside the investigation window and run a fresh analysis.</p>
+            </div>
+          ) : (
+            <>
+              {/* Maturity, Provenance & Limitations Header */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Customer Behavioural Baseline Maturity &amp; Shrinkage Metadata</h3>
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      Profiler v{behav.profiler_version || 'N/A'} &bull; Target TXN: {behav.target_txn_id || 'N/A'} &bull; As-Of: {behav.as_of_time ? String(behav.as_of_time).slice(0, 19) : 'N/A'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`px-2.5 py-1 rounded-full font-bold border ${BEHAV_LEVEL_BADGE(behav.history_quality?.status)}`}>
+                      Maturity: {behav.history_quality?.status || 'UNKNOWN'}
+                    </span>
+                    <span className={`px-2.5 py-1 rounded-full font-bold border ${BEHAV_LEVEL_BADGE(behav.history_quality?.evidence_source)}`}>
+                      Source: {behav.history_quality?.evidence_source || 'UNKNOWN'}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      Confidence: {behav.confidence !== undefined && behav.confidence !== null ? `${(Number(behav.confidence) * 100).toFixed(0)}%` : 'N/A'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">Prior Valid Txns</div><div className="font-bold text-slate-900 text-sm">{behav.history_quality?.prior_transaction_count ?? 0}</div></div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">Prior History Span</div><div className="font-bold text-slate-900 text-sm">{behav.history_quality?.history_span_days ?? 0} days</div></div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">Personal Shrinkage Weight</div><div className="font-bold text-slate-900 text-sm">{behav.history_quality?.personal_weight !== undefined ? Number(behav.history_quality.personal_weight).toFixed(3) : 'N/A'}</div></div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">Peer Cohort</div><div className="font-bold text-slate-900 font-mono">{behav.history_quality?.cohort || isoDet.cohort || 'N/A'}</div></div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">Excluded Non-Settled</div><div className="font-bold text-slate-900 text-sm">{behav.history_quality?.excluded_invalid_or_non_settled ?? 0}</div></div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200"><div className="text-[10px] text-slate-500">ML Maturity Status</div><div className="font-bold text-slate-900">{isoDet.status || 'N/A'}</div></div>
+                </div>
+
+                {(behav.history_quality?.status === 'INSUFFICIENT_DATA' || (behav.history_quality?.prior_transaction_count ?? 0) < 5 || (behav.history_quality?.history_span_days ?? 0) < 21) && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                    <strong>Cold-Start / Insufficient Personal History Notice:</strong> Only {behav.history_quality?.prior_transaction_count ?? 0} strictly prior settled transaction(s) across {behav.history_quality?.history_span_days ?? 0} day(s) were available before the target transaction (threshold: &ge;5 txns and &ge;21 days). Deviations below use cohort-shrunk or population priors where applicable.
+                  </div>
+                )}
+
+                {behav.interaction_tags && behav.interaction_tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-bold text-slate-600">Compound Interaction Signals:</span>
+                    {behav.interaction_tags.map((tag, i) => (
+                      <span key={i} className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[11px] font-semibold">{tag}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 6 Detailed Dimension Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* 1. Amount & Volume Behaviour */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">1. Transaction Amount &amp; Volume vs Personal Baseline</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.amount_deviation?.level)}`}>{behav.amount_deviation?.level || 'N/A'}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Observed Txn Amount</span><strong>{behav.amount_deviation?.observed_value != null ? CURRENCY_FMT(behav.amount_deviation.observed_value) : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Personal Median Baseline</span><strong>{behav.amount_deviation?.historical_baseline != null ? CURRENCY_FMT(behav.amount_deviation.historical_baseline) : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Ratio / Robust Z</span><strong>{behav.amount_deviation?.ratio_to_baseline ?? 'N/A'}x / z={behav.amount_deviation?.deviation_magnitude ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Personal MAD / P95</span><strong>{behav.amount_deviation?.mad_inr != null ? CURRENCY_FMT(behav.amount_deviation.mad_inr) : 'N/A'} / {behav.amount_deviation?.p95_inr != null ? CURRENCY_FMT(behav.amount_deviation.p95_inr) : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Typical IQR Range</span><strong>{Array.isArray(behav.amount_deviation?.typical_range_iqr) ? `${CURRENCY_FMT(behav.amount_deviation.typical_range_iqr[0])}–${CURRENCY_FMT(behav.amount_deviation.typical_range_iqr[1])}` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Monthly Volume Deviation</span><strong>{enrichment.deviation_percent !== null && enrichment.deviation_percent !== undefined ? `${enrichment.deviation_percent}%` : 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.amount_deviation?.explanation || 'No explanation recorded.'}</div>
+                </div>
+
+                {/* 2. Frequency & Velocity */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">2. Frequency, Velocity &amp; Inter-Transaction Spacing</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.frequency_deviation?.level)}`}>{behav.frequency_deviation?.level || 'N/A'}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">24h Txn Count</span><strong>{behav.frequency_deviation?.observed_24h_count ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">7d Txn Count</span><strong>{behav.frequency_deviation?.observed_7d_count ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Baseline Daily Rate</span><strong>{behav.frequency_deviation?.baseline_daily_rate ?? behav.frequency_deviation?.historical_baseline ?? 'N/A'} / day</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">24h Burst Ratio</span><strong>{behav.frequency_deviation?.burst_ratio_24h != null ? `${behav.frequency_deviation.burst_ratio_24h}x` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">7d Burst Ratio</span><strong>{behav.frequency_deviation?.burst_ratio_7d != null ? `${behav.frequency_deviation.burst_ratio_7d}x` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Median Gap (&plusmn;MAD)</span><strong>{behav.frequency_deviation?.inter_transaction_interval_median_hours != null ? `${behav.frequency_deviation.inter_transaction_interval_median_hours}h (±${behav.frequency_deviation.inter_transaction_interval_mad_hours ?? 0}h)` : 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.frequency_deviation?.explanation || 'No explanation recorded.'}</div>
+                </div>
+
+                {/* 3. Beneficiary Familiarity & HHI */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">3. Beneficiary Familiarity &amp; Concentration (HHI)</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.beneficiary_novelty?.level)}`}>{behav.beneficiary_novelty?.level || 'N/A'}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Target Counterparty</span><strong className="font-mono break-all">{behav.beneficiary_novelty?.observed_value || 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Counterparty Status</span><strong>{behav.beneficiary_novelty?.is_first_time === true ? 'NEW (First-Time)' : (behav.beneficiary_novelty?.is_first_time === false ? 'FAMILIAR' : 'N/A')}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Prior Frequency / Share</span><strong>{behav.beneficiary_novelty?.prior_frequency ?? 0} ({behav.beneficiary_novelty?.prior_share != null ? `${(behav.beneficiary_novelty.prior_share * 100).toFixed(1)}%` : '0%'})</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Historical HHI Index</span><strong>{behav.beneficiary_concentration?.historical_baseline ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Current Top Share (HHI)</span><strong>{behav.beneficiary_concentration?.observed_value ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Unique Beneficiaries</span><strong>{behav.beneficiary_concentration?.unique_beneficiaries ?? 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.beneficiary_novelty?.explanation || ''} {behav.beneficiary_concentration?.explanation || ''}</div>
+                </div>
+
+                {/* 4. Geographic & Channel Novelty */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">4. Geography, Corridor &amp; Channel Novelty</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.country_novelty?.level)}`}>{behav.country_novelty?.level || 'N/A'}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Corridor Country</span><strong>{behav.country_novelty?.observed_value || 'N/A'} ({behav.country_novelty?.direction || 'N/A'})</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">New Country / Cross-Border</span><strong>{behav.country_novelty?.is_new_country ? 'YES' : 'NO'} / {behav.country_novelty?.is_cross_border ? 'YES' : 'NO'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Personal Cross-Border Rate</span><strong>{behav.country_novelty?.personal_cross_border_rate != null ? `${(behav.country_novelty.personal_cross_border_rate * 100).toFixed(1)}%` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Observed Channel</span><strong>{behav.channel_novelty?.observed_value || 'N/A'} ({behav.channel_novelty?.is_new_channel ? 'NEW' : 'FAMILIAR'})</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border col-span-2"><span className="text-[10px] text-slate-500 block">Historical Top Countries</span><strong className="font-mono text-[11px]">{behav.country_novelty?.historical_baseline ? JSON.stringify(behav.country_novelty.historical_baseline) : 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.country_novelty?.explanation || ''} {behav.channel_novelty?.explanation || ''}</div>
+                </div>
+
+                {/* 5. Temporal Timing & Dormancy */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">5. Circular Timing &amp; Dormancy Reactivation</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.dormancy_change?.level === 'NONE' ? behav.temporal_deviation?.level : behav.dormancy_change?.level)}`}>{behav.dormancy_change?.level !== 'NONE' && behav.dormancy_change?.level ? `DORM: ${behav.dormancy_change.level}` : (behav.temporal_deviation?.level || 'N/A')}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Observed Hour (UTC)</span><strong>{behav.temporal_deviation?.observed_value != null ? `${behav.temporal_deviation.observed_value}:00` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Typical Mean Hour</span><strong>{behav.temporal_deviation?.historical_baseline != null ? `${Number(behav.temporal_deviation.historical_baseline).toFixed(1)}h` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Hour Diff / R Conc.</span><strong>{behav.temporal_deviation?.hour_difference != null ? `${behav.temporal_deviation.hour_difference}h` : 'N/A'} (R={behav.temporal_deviation?.circular_concentration_R ?? 'N/A'})</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Inactivity Gap Before Txn</span><strong>{behav.dormancy_change?.observed_value != null ? `${behav.dormancy_change.observed_value} days` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Dormancy Threshold</span><strong>{behav.dormancy_change?.historical_baseline ?? 45} days</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Prior 7d Burst Count</span><strong>{behav.dormancy_change?.recent_7d_prior_count ?? 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.temporal_deviation?.explanation || ''} {behav.dormancy_change?.explanation || ''}</div>
+                </div>
+
+                {/* 6. Short-Term vs Long-Term Drift */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-slate-900">6. Short-Term vs Long-Term Behavioural Drift</h4>
+                    <span className={`px-2 py-0.5 rounded font-bold border ${BEHAV_LEVEL_BADGE(behav.drift_signal?.level)}`}>{behav.drift_signal?.level || 'N/A'}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Amount Shift Ratio</span><strong>{behav.drift_signal?.amount_shift_ratio != null ? `${behav.drift_signal.amount_shift_ratio}x` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Frequency Shift Ratio</span><strong>{behav.drift_signal?.frequency_shift_ratio != null ? `${behav.drift_signal.frequency_shift_ratio}x` : 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Beneficiary HHI Shift</span><strong>{behav.drift_signal?.beneficiary_hhi_shift ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Beneficiary TVD</span><strong>{behav.drift_signal?.beneficiary_tvd ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Country TVD</span><strong>{behav.drift_signal?.country_tvd ?? 'N/A'}</strong></div>
+                    <div className="p-2 bg-slate-50 rounded border"><span className="text-[10px] text-slate-500 block">Channel TVD</span><strong>{behav.drift_signal?.channel_tvd ?? 'N/A'}</strong></div>
+                  </div>
+                  <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{behav.drift_signal?.explanation || 'No sustained drift explanation.'}</div>
+                </div>
+              </div>
+
+              {/* Peer-Group Comparison & Drivers */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+                <h4 className="font-bold text-sm text-slate-900">Peer-Group Shrinkage &amp; Isolation Forest Driver Attribution</h4>
+                {peerDrivers.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead><tr className="bg-slate-100"><th className="p-2">Feature</th><th className="p-2">Observed</th><th className="p-2">Peer Median</th><th className="p-2">Robust Z-Score</th><th className="p-2">Explanation</th></tr></thead>
+                      <tbody>
+                        {peerDrivers.map((d, i) => (
+                          <tr key={i} className="border-t border-slate-200">
+                            <td className="p-2 font-mono font-bold text-slate-800">{d.feature || d.name || 'feature'}</td>
+                            <td className="p-2">{d.observed !== undefined ? String(d.observed) : (d.value !== undefined ? String(d.value) : 'N/A')}</td>
+                            <td className="p-2">{d.peer_median !== undefined ? String(d.peer_median) : 'N/A'}</td>
+                            <td className="p-2 font-bold text-blue-700">{d.z_score !== undefined ? Number(d.z_score).toFixed(2) : (d.score !== undefined ? Number(d.score).toFixed(2) : 'N/A')}</td>
+                            <td className="p-2 text-slate-600">{d.explanation || d.reason || ''}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded text-slate-600">
+                    No elevated peer-group divergence drivers recorded for this run (Isolation Forest score: {typeof isoDet.normalized_score === 'number' ? isoDet.normalized_score.toFixed(3) : 'N/A'}, status: {isoDet.status || 'N/A'}).
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1882,8 +2159,10 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
 
   // Mode A: Customer & KYC Builder form
   const [custForm, setCustForm] = useState({
+    customer_id: '',
     full_name: '',
     date_of_birth: '1992-05-14',
+    onboarding_date: '',
     occupation: 'Software Engineer',
     customer_type: 'INDIVIDUAL',
     country_of_residence: 'IN',
@@ -1907,6 +2186,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
     currency: 'INR',
     account_status: 'ACTIVE',
     current_balance: 250000,
+    opened_date: '',
     is_joint: false,
   });
   const [ownForm, setOwnForm] = useState({
@@ -1920,6 +2200,8 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
   const [txForm, setTxForm] = useState({
     from_account_id: '',
     to_account_id: 'EXT_US_VENDOR_01',
+    sender_customer_id: '',
+    receiver_customer_id: '',
     amount: 20000,
     currency: 'INR',
     origin_country: 'IN',
@@ -1931,6 +2213,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
     reference_id: '',
     status: 'SETTLED',
     description: '',
+    documented_explanation: '',
   });
 
   // Bulk / Multi-row builder
@@ -1946,7 +2229,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
 
   // Investigation Time-Window & Scenario Save
   const [timeWindow, setTimeWindow] = useState('30d');
-  const [lookbackDays, setLookbackDays] = useState(30);
+  const [lookbackDays, setLookbackDays] = useState(365);
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [scenarioTitle, setScenarioTitle] = useState('');
@@ -2009,8 +2292,10 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
         headers,
         body: JSON.stringify({
           ...custForm,
+          customer_id: custForm.customer_id?.trim() || null,
+          onboarding_date: custForm.onboarding_date || null,
           declared_income: Number(custForm.declared_income || 0),
-          identity_document_reference: custForm.identity_document_reference || null,
+          identity_document_reference: custForm.identity_document_reference?.trim() || null,
         }),
       });
       const data = await res.json();
@@ -2040,6 +2325,8 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
           account_id: accForm.account_id.trim() || null,
           customer_id: selectedCustomerId,
           current_balance: accForm.current_balance !== '' ? Number(accForm.current_balance) : null,
+          opened_date: accForm.opened_date || null,
+          is_joint: Boolean(accForm.is_joint),
         }),
       });
       const data = await res.json();
@@ -2084,12 +2371,29 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
     setBusy(true);
     setErrorMsg('');
     try {
+      const ownedIds = new Set(accounts.map(a => a.account_id));
+      const matchedAccountId = ownedIds.has(txForm.from_account_id)
+        ? txForm.from_account_id
+        : (ownedIds.has(txForm.to_account_id) ? txForm.to_account_id : (accounts[0]?.account_id || null));
+      const docExp = (txForm.documented_explanation || '').trim();
       const payload = {
-        ...txForm,
-        account_id: accounts[0]?.account_id || null,
+        from_account_id: txForm.from_account_id,
+        to_account_id: txForm.to_account_id,
+        sender_customer_id: txForm.sender_customer_id?.trim() || null,
+        receiver_customer_id: txForm.receiver_customer_id?.trim() || null,
+        account_id: matchedAccountId,
         amount: Number(txForm.amount),
+        currency: txForm.currency,
+        origin_country: txForm.origin_country,
+        destination_country: txForm.destination_country,
         timestamp: txForm.timestamp ? new Date(txForm.timestamp).toISOString() : null,
+        transaction_type: txForm.transaction_type,
+        channel: txForm.channel,
+        purpose: txForm.purpose,
         reference_id: txForm.reference_id.trim() || null,
+        status: txForm.status,
+        description: txForm.description?.trim() || null,
+        metadata_json: docExp ? { documented_explanation: docExp } : null,
       };
       const res = await fetch(`${API_BASE}/studio/transactions`, {
         method: 'POST',
@@ -2151,6 +2455,19 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
         { from_account_id: 'EXT_BURST_A', to_account_id: primaryAcc, amount: 260000, currency: 'INR', origin_country: 'IN', destination_country: 'IN', timestamp: isoAt(10), transaction_type: 'RTGS', channel: 'ONLINE', purpose: 'Wake Credit', status: 'SETTLED' },
         { from_account_id: primaryAcc, to_account_id: secAcc, amount: 240000, currency: 'INR', origin_country: 'IN', destination_country: 'AE', timestamp: isoAt(6), transaction_type: 'WIRE', channel: 'ONLINE', purpose: 'Wake Debit', status: 'SETTLED' },
       ];
+    } else if (preset === 'ESTABLISHED_SURGE') {
+      const priorSalary = Array.from({ length: 3 }, (_, m) => ({
+        from_account_id: 'EXT_PAYROLL_CORP', to_account_id: primaryAcc, amount: 115000, currency: 'INR', origin_country: 'IN', destination_country: 'IN', timestamp: isoAt(24 * (75 - m * 30)), transaction_type: 'NEFT', channel: 'ONLINE', purpose: 'Monthly Salary Credit', status: 'SETTLED',
+      }));
+      const priorRoutine = Array.from({ length: 12 }, (_, i) => ({
+        from_account_id: primaryAcc, to_account_id: i % 2 === 0 ? 'EXT_LANDLORD_IN' : 'EXT_UTILITY_BILL', amount: i % 2 === 0 ? 28000 : 8500, currency: 'INR', origin_country: 'IN', destination_country: 'IN', timestamp: isoAt(24 * (70 - i * 4.5)), transaction_type: 'UPI', channel: 'MOBILE', purpose: i % 2 === 0 ? 'Monthly Rent' : 'Utilities & Living', status: 'SETTLED',
+      }));
+      const recentSurge = [
+        { from_account_id: 'EXT_NEW_SYN_SRC', to_account_id: primaryAcc, amount: 485000, currency: 'INR', origin_country: 'IN', destination_country: 'IN', timestamp: isoAt(14), transaction_type: 'RTGS', channel: 'ONLINE', purpose: 'Short-Notice Capital Inflow', status: 'SETTLED' },
+        { from_account_id: primaryAcc, to_account_id: 'EXT_AE_NEW_BENEF', amount: 450000, currency: 'INR', origin_country: 'IN', destination_country: 'AE', timestamp: isoAt(9), transaction_type: 'WIRE', channel: 'ONLINE', purpose: 'New Cross-Border Remittance', status: 'SETTLED' },
+        { from_account_id: primaryAcc, to_account_id: 'EXT_SG_NEW_BENEF', amount: 185000, currency: 'INR', origin_country: 'IN', destination_country: 'SG', timestamp: isoAt(3), transaction_type: 'WIRE', channel: 'WEB', purpose: 'Urgent Offshore Settlement', status: 'SETTLED' },
+      ];
+      rows = [...priorSalary, ...priorRoutine, ...recentSurge];
     }
     setBulkRows(rows);
     setBanner(`Populated ${rows.length} editable transaction rows (${preset}). Review or edit before committing to PostgreSQL.`);
@@ -2161,10 +2478,13 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
     setBusy(true);
     setErrorMsg('');
     try {
+      const ownedIds = new Set(accounts.map(a => a.account_id));
       const payload = {
         transactions: bulkRows.map(r => ({
           ...r,
-          account_id: accounts[0]?.account_id || null,
+          account_id: ownedIds.has(r.from_account_id)
+            ? r.from_account_id
+            : (ownedIds.has(r.to_account_id) ? r.to_account_id : (accounts[0]?.account_id || null)),
           amount: Number(r.amount),
         })),
       };
@@ -2387,18 +2707,23 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
       {/* TAB 1: CUSTOMER & KYC BUILDER */}
       {studioTab === 'customer' && (
         <form onSubmit={handleCreateCustomer} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div><label className="font-semibold block mb-1">Customer ID (optional)</label><input value={custForm.customer_id} onChange={e => setCustForm({ ...custForm, customer_id: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5 font-mono" placeholder="Auto-generated if blank" /></div>
           <div><label className="font-semibold block mb-1">Full Name *</label><input required value={custForm.full_name} onChange={e => setCustForm({ ...custForm, full_name: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" placeholder="e.g. Rohan Mehta" /></div>
           <div><label className="font-semibold block mb-1">Occupation *</label><input required value={custForm.occupation} onChange={e => setCustForm({ ...custForm, occupation: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
           <div><label className="font-semibold block mb-1">Date of Birth</label><input type="date" value={custForm.date_of_birth} onChange={e => setCustForm({ ...custForm, date_of_birth: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
-          <div><label className="font-semibold block mb-1">Customer Type</label><select value={custForm.customer_type} onChange={e => setCustForm({ ...custForm, customer_type: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5"><option value="INDIVIDUAL">INDIVIDUAL</option><option value="BUSINESS">BUSINESS</option></select></div>
+          <div><label className="font-semibold block mb-1">Onboarding Date (Customer Tenure)</label><input type="date" value={custForm.onboarding_date} onChange={e => setCustForm({ ...custForm, onboarding_date: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
+          <div><label className="font-semibold block mb-1">Customer Type</label><select value={custForm.customer_type} onChange={e => setCustForm({ ...custForm, customer_type: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5"><option value="INDIVIDUAL">INDIVIDUAL</option><option value="BUSINESS">BUSINESS</option><option value="SME">SME</option><option value="CORPORATE">CORPORATE</option></select></div>
           <div><label className="font-semibold block mb-1">Country of Residence</label><input value={custForm.country_of_residence} onChange={e => setCustForm({ ...custForm, country_of_residence: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
           <div><label className="font-semibold block mb-1">Nationality</label><input value={custForm.nationality} onChange={e => setCustForm({ ...custForm, nationality: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
           <div><label className="font-semibold block mb-1">Declared Monthly Income (INR)</label><input type="number" min="0" value={custForm.declared_income} onChange={e => setCustForm({ ...custForm, declared_income: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
           <div><label className="font-semibold block mb-1">Risk Classification</label><select value={custForm.risk_rating} onChange={e => setCustForm({ ...custForm, risk_rating: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5"><option value="LOW">LOW</option><option value="MEDIUM">MEDIUM</option><option value="HIGH">HIGH</option></select></div>
           <div><label className="font-semibold block mb-1">KYC Verification Status</label><select value={custForm.kyc_verification_status} onChange={e => setCustForm({ ...custForm, kyc_verification_status: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5"><option value="VERIFIED">VERIFIED</option><option value="PENDING">PENDING</option><option value="MISSING">MISSING (Do Not Fabricate)</option><option value="REJECTED">REJECTED</option></select></div>
+          <div><label className="font-semibold block mb-1">Address Verification Status</label><select value={custForm.address_verification_status} onChange={e => setCustForm({ ...custForm, address_verification_status: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5"><option value="VERIFIED">VERIFIED</option><option value="PENDING">PENDING</option><option value="MISSING">MISSING</option><option value="REJECTED">REJECTED</option></select></div>
           <div><label className="font-semibold block mb-1">Source of Funds</label><input value={custForm.source_of_funds} onChange={e => setCustForm({ ...custForm, source_of_funds: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
+          <div><label className="font-semibold block mb-1">Source of Wealth</label><input value={custForm.source_of_wealth} onChange={e => setCustForm({ ...custForm, source_of_wealth: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
           <div><label className="font-semibold block mb-1">ID Document Type</label><input value={custForm.identity_document_type} onChange={e => setCustForm({ ...custForm, identity_document_type: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" /></div>
-          <div className="flex items-end"><button disabled={busy} type="submit" className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold">{busy ? 'Saving...' : 'Create Customer in PostgreSQL'}</button></div>
+          <div><label className="font-semibold block mb-1">ID Document Reference</label><input value={custForm.identity_document_reference} onChange={e => setCustForm({ ...custForm, identity_document_reference: e.target.value })} className="w-full border border-slate-300 rounded px-2.5 py-1.5" placeholder="e.g. PAN-REF-1001" /></div>
+          <div className="md:col-span-2 flex items-end"><button disabled={busy} type="submit" className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold">{busy ? 'Saving...' : 'Create Customer in PostgreSQL'}</button></div>
         </form>
       )}
 
@@ -2414,6 +2739,12 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
               <div><label className="font-semibold block mb-1">Currency</label><select value={accForm.currency} onChange={e => setAccForm({ ...accForm, currency: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1.5">{['INR','USD','EUR','GBP','AED','SGD'].map(c => <option key={c} value={c}>{c}</option>)}</select></div>
               <div><label className="font-semibold block mb-1">Country</label><input value={accForm.country} onChange={e => setAccForm({ ...accForm, country: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1.5" /></div>
               <div><label className="font-semibold block mb-1">Status</label><select value={accForm.account_status} onChange={e => setAccForm({ ...accForm, account_status: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1.5"><option value="ACTIVE">ACTIVE</option><option value="DORMANT">DORMANT</option><option value="FROZEN">FROZEN</option></select></div>
+              <div><label className="font-semibold block mb-1">Current Balance</label><input type="number" step="0.01" min="0" value={accForm.current_balance} onChange={e => setAccForm({ ...accForm, current_balance: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1.5" /></div>
+              <div><label className="font-semibold block mb-1">Account Opened Date</label><input type="date" value={accForm.opened_date} onChange={e => setAccForm({ ...accForm, opened_date: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1.5" /></div>
+              <div className="col-span-2 flex items-center gap-2 pt-1">
+                <input id="acc-joint-flag" type="checkbox" checked={Boolean(accForm.is_joint)} onChange={e => setAccForm({ ...accForm, is_joint: e.target.checked })} className="rounded border-slate-300" />
+                <label htmlFor="acc-joint-flag" className="font-semibold text-slate-700">Joint / Multi-Party Account (`is_joint`)</label>
+              </div>
             </div>
             <button disabled={busy} type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold">Add Account</button>
           </form>
@@ -2434,8 +2765,9 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
               {accounts.map(a => (
                 <div key={a.account_id} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
-                  <div className="font-mono font-bold text-blue-700">{a.account_id}</div>
+                  <div className="font-mono font-bold text-blue-700">{a.account_id} {a.is_joint && <span className="ml-1 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">JOINT</span>}</div>
                   <div>{a.account_type} &bull; {a.currency} &bull; {a.country} &bull; {a.account_status}</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">Balance: {CURRENCY_FMT(a.current_balance, a.currency)} {a.opened_date ? `• Opened: ${String(a.opened_date).slice(0, 10)}` : ''}</div>
                 </div>
               ))}
             </div>
@@ -2453,6 +2785,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
               {[
                 ['NORMAL_US', 'Normal ₹20K US Transfer'],
                 ['REPEATED_US', '12x Repeated ₹20K US Transfers'],
+                ['ESTABLISHED_SURGE', 'Mature History (15 Prior) + Surge'],
                 ['STRUCTURING', 'Structuring (7x ₹47.5K)'],
                 ['FAN_IN', 'Fan-In (5 Senders)'],
                 ['FAN_OUT', 'Fan-Out (5 Recipients)'],
@@ -2478,17 +2811,18 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
               </div>
               <div className="overflow-x-auto max-h-60">
                 <table className="w-full text-left border-collapse text-[11px]">
-                  <thead><tr className="bg-slate-100"><th className="p-1.5">From</th><th className="p-1.5">To</th><th className="p-1.5">Amount</th><th className="p-1.5">Curr</th><th className="p-1.5">Corridor</th><th className="p-1.5">Status</th><th className="p-1.5">Timestamp</th></tr></thead>
+                  <thead><tr className="bg-slate-100"><th className="p-1.5">From</th><th className="p-1.5">To</th><th className="p-1.5">Amount</th><th className="p-1.5">Curr</th><th className="p-1.5">Orig&rarr;Dest</th><th className="p-1.5">Channel</th><th className="p-1.5">Status</th><th className="p-1.5">Timestamp (ISO)</th></tr></thead>
                   <tbody>
                     {bulkRows.map((r, i) => (
                       <tr key={i} className="border-t border-slate-200">
-                        <td className="p-1"><input value={r.from_account_id} onChange={e => { const n=[...bulkRows]; n[i].from_account_id=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-32" /></td>
-                        <td className="p-1"><input value={r.to_account_id} onChange={e => { const n=[...bulkRows]; n[i].to_account_id=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-32" /></td>
-                        <td className="p-1"><input type="number" value={r.amount} onChange={e => { const n=[...bulkRows]; n[i].amount=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-24" /></td>
-                        <td className="p-1">{r.currency}</td>
-                        <td className="p-1">{r.origin_country}&rarr;{r.destination_country}</td>
+                        <td className="p-1"><input value={r.from_account_id} onChange={e => { const n=[...bulkRows]; n[i].from_account_id=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-28" /></td>
+                        <td className="p-1"><input value={r.to_account_id} onChange={e => { const n=[...bulkRows]; n[i].to_account_id=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-28" /></td>
+                        <td className="p-1"><input type="number" value={r.amount} onChange={e => { const n=[...bulkRows]; n[i].amount=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-20" /></td>
+                        <td className="p-1"><select value={r.currency} onChange={e => { const n=[...bulkRows]; n[i].currency=e.target.value; setBulkRows(n); }} className="border rounded px-1 py-0.5">{['INR','USD','EUR','GBP','AED','SGD'].map(c => <option key={c} value={c}>{c}</option>)}</select></td>
+                        <td className="p-1 flex items-center gap-1"><input value={r.origin_country} onChange={e => { const n=[...bulkRows]; n[i].origin_country=e.target.value.toUpperCase(); setBulkRows(n); }} className="border rounded px-1 py-0.5 w-10" />&rarr;<input value={r.destination_country} onChange={e => { const n=[...bulkRows]; n[i].destination_country=e.target.value.toUpperCase(); setBulkRows(n); }} className="border rounded px-1 py-0.5 w-10" /></td>
+                        <td className="p-1"><input value={r.channel} onChange={e => { const n=[...bulkRows]; n[i].channel=e.target.value; setBulkRows(n); }} className="border rounded px-1.5 py-0.5 w-20" /></td>
                         <td className="p-1"><select value={r.status} onChange={e => { const n=[...bulkRows]; n[i].status=e.target.value; setBulkRows(n); }} className="border rounded px-1 py-0.5"><option>SETTLED</option><option>PENDING</option><option>FAILED</option><option>REVERSED</option></select></td>
-                        <td className="p-1 font-mono">{(r.timestamp || '').slice(0, 19)}</td>
+                        <td className="p-1 font-mono"><input value={(r.timestamp || '').slice(0, 19)} onChange={e => { const n=[...bulkRows]; n[i].timestamp=e.target.value.endsWith('Z') ? e.target.value : `${e.target.value}Z`; setBulkRows(n); }} className="border rounded px-1 py-0.5 w-36" /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -2500,7 +2834,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
           {/* Single Transaction Entry */}
           <form onSubmit={handleCreateSingleTxn} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="col-span-2 md:col-span-4 font-bold text-slate-800">Single Transaction Entry</div>
-            <div><label className="font-semibold block mb-0.5">Sender Account</label><input required value={txForm.from_account_id} onChange={e => setTxForm({ ...txForm, from_account_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" list="studio-acc-list" /></div>
+            <div><label className="font-semibold block mb-0.5">Sender Account</label><input required value={txForm.from_account_id} onChange={e => setTxForm({ ...txForm, from_account_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" list="studio-acc-list" placeholder={accounts[0]?.account_id || 'Account ID'} /></div>
             <div><label className="font-semibold block mb-0.5">Receiver Account / Counterparty</label><input required value={txForm.to_account_id} onChange={e => setTxForm({ ...txForm, to_account_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" list="studio-acc-list" /></div>
             <div><label className="font-semibold block mb-0.5">Amount *</label><input required type="number" step="0.01" min="0.01" value={txForm.amount} onChange={e => setTxForm({ ...txForm, amount: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" /></div>
             <div><label className="font-semibold block mb-0.5">Currency</label><select value={txForm.currency} onChange={e => setTxForm({ ...txForm, currency: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1">{['INR','USD','EUR','GBP','AED','SGD'].map(c => <option key={c}>{c}</option>)}</select></div>
@@ -2511,7 +2845,12 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
             <div><label className="font-semibold block mb-0.5">Type</label><input value={txForm.transaction_type} onChange={e => setTxForm({ ...txForm, transaction_type: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" /></div>
             <div><label className="font-semibold block mb-0.5">Channel</label><input value={txForm.channel} onChange={e => setTxForm({ ...txForm, channel: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" /></div>
             <div><label className="font-semibold block mb-0.5">Purpose</label><input value={txForm.purpose} onChange={e => setTxForm({ ...txForm, purpose: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" /></div>
-            <div className="flex items-end"><button disabled={busy} type="submit" className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold">Add Transaction</button></div>
+            <div><label className="font-semibold block mb-0.5">Reference ID (optional)</label><input value={txForm.reference_id} onChange={e => setTxForm({ ...txForm, reference_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1 font-mono" placeholder="e.g. UTR-2026-001" /></div>
+            <div><label className="font-semibold block mb-0.5">Originator Customer ID (optional)</label><input value={txForm.sender_customer_id} onChange={e => setTxForm({ ...txForm, sender_customer_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1 font-mono" placeholder="Links entity identity" /></div>
+            <div><label className="font-semibold block mb-0.5">Beneficiary Customer ID (optional)</label><input value={txForm.receiver_customer_id} onChange={e => setTxForm({ ...txForm, receiver_customer_id: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1 font-mono" placeholder="Links beneficiary entity" /></div>
+            <div><label className="font-semibold block mb-0.5">Description / Narration</label><input value={txForm.description} onChange={e => setTxForm({ ...txForm, description: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" placeholder="Invoice or memo details" /></div>
+            <div><label className="font-semibold block mb-0.5">Documented Explanation (optional)</label><input value={txForm.documented_explanation} onChange={e => setTxForm({ ...txForm, documented_explanation: e.target.value })} className="w-full border border-slate-300 rounded px-2 py-1" placeholder="Verified KYC explanation" /></div>
+            <div className="col-span-2 md:col-span-4 flex justify-end"><button disabled={busy} type="submit" className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold">Add Transaction</button></div>
             <datalist id="studio-acc-list">{accounts.map(a => <option key={a.account_id} value={a.account_id} />)}</datalist>
           </form>
 
@@ -2589,7 +2928,7 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
           <h3 className="font-bold text-sm text-slate-900">Investigation Time-Window &amp; Execution</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="font-semibold block mb-1">Time Window</label>
+              <label className="font-semibold block mb-1">Alert Window</label>
               <select value={timeWindow} onChange={e => setTimeWindow(e.target.value)} className="w-full border border-slate-300 rounded px-2.5 py-2">
                 <option value="1h">Last 1 Hour</option>
                 <option value="24h">Last 24 Hours</option>
@@ -2600,11 +2939,21 @@ function ScenarioStudioView({ token, currentRole, onOpenInvestigation }) {
               </select>
             </div>
             <div>
+              <label className="font-semibold block mb-1">Historical Baseline Lookback (Days)</label>
+              <select value={lookbackDays} onChange={e => setLookbackDays(Number(e.target.value))} className="w-full border border-slate-300 rounded px-2.5 py-2">
+                <option value={90}>90 Days</option>
+                <option value={180}>180 Days</option>
+                <option value={365}>365 Days (Recommended)</option>
+                <option value={730}>730 Days (2 Years)</option>
+              </select>
+              <div className="text-[10px] text-slate-500 mt-1">Prior history baseline is fetched strictly before the alert window (minimum 21d / 5 txns for personal maturity).</div>
+            </div>
+            <div>
               <label className="font-semibold block mb-1">Save Scenario Title (optional)</label>
               <input value={scenarioTitle} onChange={e => setScenarioTitle(e.target.value)} placeholder="e.g. Custom 3-Hop US Layering" className="w-full border border-slate-300 rounded px-2.5 py-2" />
             </div>
             {timeWindow === 'CUSTOM' && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="md:col-span-3 grid grid-cols-2 gap-2">
                 <div><label className="font-semibold block mb-1">Start</label><input type="datetime-local" value={customStart} onChange={e => setCustomStart(e.target.value)} className="w-full border rounded px-2 py-1.5" /></div>
                 <div><label className="font-semibold block mb-1">End</label><input type="datetime-local" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className="w-full border rounded px-2 py-1.5" /></div>
               </div>

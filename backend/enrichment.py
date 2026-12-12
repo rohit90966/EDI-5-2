@@ -104,6 +104,7 @@ def _txn_to_dict(t: Transaction, owned_account_ids: set[str] | None = None) -> d
     amt_float = float(_dec_money(t.amount))
     amt_inr, fx_ok = convert_to_inr(amt_float, curr)
     direction = classify_customer_direction(t, owned_account_ids) if owned_account_ids is not None else "unknown"
+    meta = dict(t.metadata_json) if isinstance(getattr(t, "metadata_json", None), dict) else {}
     return {
         "txn_id": t.txn_id,
         "account_id": t.account_id,
@@ -122,11 +123,13 @@ def _txn_to_dict(t: Transaction, owned_account_ids: set[str] | None = None) -> d
         "origin_country": str(t.origin_country or "").upper() or None,
         "destination_country": str(t.destination_country or "").upper() or None,
         "counterparty": t.counterparty,
+        "originator_customer_id": meta.get("originator_customer_id"),
+        "beneficiary_customer_id": meta.get("beneficiary_customer_id"),
         "reference_id": t.reference_id,
         "reversal_reference_id": t.reversal_reference_id,
         "source_system": t.source_system,
         "purpose": getattr(t, "purpose", None),
-        "metadata_json": dict(t.metadata_json) if isinstance(getattr(t, "metadata_json", None), dict) else {},
+        "metadata_json": meta,
         "timestamp": _to_iso(ts_dt) if ts_dt else None,
         "is_demo": bool(getattr(t, "is_demo", False)),
     }
@@ -387,7 +390,22 @@ def build_investigation_context(
             valid_dt_pairs_all.append((dt, t))
 
     now_utc = datetime.now(timezone.utc)
-    reference_end = window_end or max((dt for dt, _ in valid_dt_pairs_all), default=now_utc)
+    if window_end is not None and window_end.tzinfo is None:
+        window_end = window_end.replace(tzinfo=timezone.utc)
+    if window_start is not None and window_start.tzinfo is None:
+        window_start = window_start.replace(tzinfo=timezone.utc)
+    alert_ts = (
+        parse_timestamp_strict(alert_record.alert_timestamp)
+        if alert_record and alert_record.alert_timestamp
+        else None
+    )
+    reference_end = (
+        window_end
+        or alert_ts
+        or max((dt for dt, _ in valid_dt_pairs_all), default=now_utc)
+    )
+    if reference_end.tzinfo is None:
+        reference_end = reference_end.replace(tzinfo=timezone.utc)
     # Point-in-time boundary: strictly exclude transactions after reference_end
     valid_dt_pairs = [(dt, t) for dt, t in valid_dt_pairs_all if dt <= reference_end]
 
@@ -523,6 +541,7 @@ def build_investigation_context(
         frontier = list(ego_entities)
         hop_filters = [
             Transaction.timestamp >= effective_lookback_start,
+            Transaction.timestamp <= reference_end,
             or_(
                 Transaction.account_id.in_(frontier),
                 Transaction.from_account_id.in_(frontier),
@@ -530,9 +549,6 @@ def build_investigation_context(
                 Transaction.counterparty.in_(frontier),
             ),
         ]
-        # Enforce strict point-in-time cutoff whenever window_end is explicitly supplied
-        if window_end is not None:
-            hop_filters.append(Transaction.timestamp <= reference_end)
         next_batch = (
             session.query(Transaction)
             .filter(*hop_filters)
@@ -593,6 +609,19 @@ def build_investigation_context(
     range_start = min(valid_alert_dts, default=alert_start)
     range_end = max(valid_alert_dts, default=reference_end)
 
+    behavioural_profile: dict[str, Any] = {}
+    target_for_profile = alert_txns_payload[-1] if alert_txns_payload else (all_txns_payload[-1] if all_txns_payload else None)
+    if target_for_profile is not None:
+        from ml.customer_behavior_profiler import CustomerBehaviorProfiler
+        profiler = CustomerBehaviorProfiler()
+        behavioural_profile = profiler.profile_transaction(
+            target_for_profile,
+            all_txns_payload,
+            as_of_time=_to_iso(reference_end),
+            owned_account_ids=account_ids,
+            customer_context=customer_obj,
+        )
+
     return {
         "customer_found": True,
         "customer_profile": {
@@ -644,6 +673,7 @@ def build_investigation_context(
         "unsupported_fx_currencies": sorted(unsupported_fx_currencies),
         "ego_network_truncated": ego_network_truncated,
         "data_completeness_warnings": completeness_warnings,
+        "behavioural_profile": behavioural_profile,
     }
 
 

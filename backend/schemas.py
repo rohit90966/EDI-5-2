@@ -175,3 +175,13 @@ class StudioInvestigationRunRequest(BaseModel):
     window_start: str | None = None
     window_end: str | None = None
     idempotency_key: str | None = None
+
+
+class StudioSimulateRequest(BaseModel):
+    customer_profile: dict[str, Any] = Field(default_factory=dict)
+    accounts: list[dict[str, Any]] = Field(default_factory=list)
+    ownership_relationships: list[dict[str, Any]] = Field(default_factory=list)
+    transaction_history: list[dict[str, Any]] = Field(default_factory=list)
+    target_transaction: dict[str, Any]
+    reference_timestamp: str | None = None
+    lookback_days: int = 90

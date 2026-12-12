@@ -19,6 +19,7 @@ from .rules_adapter import RulesEngineDetector
 from .snapshot import create_analysis_snapshot
 from graph.graph_detector import GraphLaunderingDetector
 from ml.anomaly_detector import IsolationForestDetector
+from ml.customer_behavior_profiler import CustomerBehaviorProfiler
 
 logger = logging.getLogger("aml.detection.service")
 
@@ -174,6 +175,25 @@ class MultiDetectorService:
             data_completeness["snapshot_quality"] = snapshot.data_quality
         flow_matching = dict(getattr(self.graph_detector, "last_flow_matching", {}) or {})
 
+        behav_profile = (
+            dict(res_anomaly.metadata.get("behavioural_profile") or {})
+            if isinstance(getattr(res_anomaly, "metadata", None), dict)
+            else {}
+        )
+        if not behav_profile and isinstance(effective_enrichment, dict) and isinstance(effective_enrichment.get("behavioural_profile"), dict):
+            behav_profile = dict(effective_enrichment["behavioural_profile"])
+        elif not behav_profile and transactions:
+            profiler = CustomerBehaviorProfiler(peer_scorer=getattr(self.anomaly_detector, "peer_scorer", None))
+            behav_profile = profiler.profile_transaction(
+                transactions[-1],
+                transactions,
+                as_of_time=snapshot.as_of_time,
+                owned_account_ids=target_account_ids,
+                customer_context=customer_ctx,
+            )
+        if isinstance(effective_enrichment, dict) and behav_profile:
+            effective_enrichment["behavioural_profile"] = behav_profile
+
         model_versions = {
             "rules_engine": self.rules_detector.config_version,
             "rules_hash": self.rules_detector.config_hash,
@@ -206,6 +226,7 @@ class MultiDetectorService:
             warnings=composite_result.data_quality_warnings,
             data_completeness=data_completeness,
             flow_matching=flow_matching,
+            behavioural_profile=behav_profile,
         )
 
         if record_ledger:

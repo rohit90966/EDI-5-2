@@ -889,10 +889,43 @@ class SarRagService:
         tx_details = self._build_transaction_details(alert)
         financials = self._build_financials_block(alert)
         effective_run = analysis_run or alert.get("analysis_run") or {}
-        flow_matching = effective_run.get("flow_matching") if isinstance(effective_run, dict) else {}
-        data_completeness = effective_run.get("data_completeness") if isinstance(effective_run, dict) else {}
+        flow_matching = (effective_run.get("flow_matching") or {}) if isinstance(effective_run, dict) else {}
+        data_completeness = (effective_run.get("data_completeness") or {}) if isinstance(effective_run, dict) else {}
 
         discovered_typologies = list(dict.fromkeys(str(b.get("rule_name") or "") for b in evidence_blocks if b.get("rule_name")))
+        raw_run_findings = (
+            effective_run.get("findings")
+            if isinstance(effective_run, dict) and isinstance(effective_run.get("findings"), list)
+            else None
+        )
+        canonical_findings = (
+            [dict(f) if isinstance(f, dict) else f for f in raw_run_findings]
+            if raw_run_findings is not None
+            else [
+                {
+                    "finding_code": b["rule_id"],
+                    "typology": b["rule_name"],
+                    "detector_id": b.get("detector_id", "rules_engine"),
+                    "severity": b.get("severity", "MEDIUM"),
+                    "score": float(b.get("confidence", 0.0)),
+                    "reason": b.get("observation") or b["audit_reason"]["why_flagged"],
+                    "evidence_txns": b.get("evidence_txns") or [],
+                    "graph_path": b.get("graph_path") or [],
+                }
+                for b in evidence_blocks
+            ]
+        )
+
+        from detection.evidence_pack import build_canonical_provenance
+        limitations = list(dict.fromkeys(
+            (readiness.get("missing_items") or [])
+            + (data_completeness.get("limitations") or [])
+            + (effective_run.get("data_quality_warnings") or [] if isinstance(effective_run, dict) else [])
+        ))
+        provenance = build_canonical_provenance(
+            analysis_run=effective_run if isinstance(effective_run, dict) else None,
+            enrichment=enrichment,
+        )
 
         pack: dict[str, Any] = {
             "alert_id": alert.get("alert_id") or "",
@@ -900,6 +933,11 @@ class SarRagService:
             "discovered_typologies": discovered_typologies,
             "risk_score": risk_score,
             "risk_level": risk_level,
+            "findings": canonical_findings,
+            "flow_matching": flow_matching or {},
+            "data_completeness": data_completeness or {},
+            "limitations": limitations,
+            "provenance": provenance,
             "masked_alert": mask_alert(alert),
             "transaction_details": tx_details,
             "customer_financials": financials,
@@ -958,6 +996,10 @@ class SarRagService:
             "evidence_buckets": self._build_evidence_buckets(alert, analysis_run=analysis_run),
             "generated_at": utc_now(),
         }
+        if isinstance(enrichment.get("behavioural_profile"), dict):
+            pack["behavioural_profile"] = enrichment["behavioural_profile"]
+        elif isinstance(effective_run, dict) and isinstance(effective_run.get("behavioural_profile"), dict) and effective_run["behavioural_profile"]:
+            pack["behavioural_profile"] = effective_run["behavioural_profile"]
         if effective_run and isinstance(effective_run, dict):
             pack["multi_detector_summary"] = {
                 "run_id": effective_run.get("run_id"),

@@ -25,26 +25,43 @@ class GeneratedCustomerDataset:
     account_id: str
     split: str  # TRAIN | VAL | TEST
     cohort: str  # Peer cohort
-    scenario_type: str  # 10 detailed cohort archetypes
+    scenario_type: str  # Detailed cohort/scenario archetype
     is_suspicious: bool
     customer_type: str
     occupation: str
     declared_income: float
     transactions: list[dict[str, Any]]
     alert_window_start_iso: str
+    pair_group: str = ""
+    network_transactions: list[dict[str, Any]] | None = None
 
 
 COHORT_SPECS = [
-    ("SALARIED_RETAIL", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Salaried Employee", False, 200),
-    ("MICRO_UPI_RETAIL", COHORT_MICRO_UPI, "INDIVIDUAL", "Kirana Shopkeeper", False, 80),
-    ("AFFLUENT_SALARIED", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Senior Executive", False, 60),
-    ("SEASONAL_SME_RETAIL", COHORT_SME_COMMERCIAL, "BUSINESS", "Seasonal Retail Business", False, 80),
-    ("PAYMENT_GATEWAY_MERCHANT", COHORT_SME_COMMERCIAL, "BUSINESS", "Payment Gateway", False, 50),
-    ("CORPORATE_PAYROLL_TREASURY", COHORT_SME_COMMERCIAL, "BUSINESS", "Manufacturing Corporate", False, 40),
-    ("IMPORT_EXPORT_TRADER", COHORT_CROSS_BORDER, "BUSINESS", "Import-Export Trader", False, 50),
+    # Legitimate diverse populations & hard negatives
+    ("SALARIED_RETAIL", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Salaried Employee", False, 160),
+    ("FREELANCER_CONSULTANT", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Freelance Consultant", False, 40),
+    ("MICRO_UPI_RETAIL", COHORT_MICRO_UPI, "INDIVIDUAL", "Kirana Shopkeeper", False, 70),
+    ("AFFLUENT_SALARIED", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Senior Executive", False, 50),
+    ("SEASONAL_SME_RETAIL", COHORT_SME_COMMERCIAL, "BUSINESS", "Seasonal Retail Business", False, 60),
+    ("CASH_INTENSIVE_WHOLESALE", COHORT_SME_COMMERCIAL, "BUSINESS", "Wholesale Cash Merchant", False, 30),
+    ("PAYMENT_GATEWAY_MERCHANT", COHORT_SME_COMMERCIAL, "BUSINESS", "Payment Gateway", False, 40),
+    ("CORPORATE_PAYROLL_TREASURY", COHORT_SME_COMMERCIAL, "BUSINESS", "Manufacturing Corporate", False, 35),
+    ("IMPORT_EXPORT_TRADER", COHORT_CROSS_BORDER, "BUSINESS", "Import-Export Trader", False, 45),
     ("COLD_START_BENIGN", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Software Engineer", False, 30),
+    ("LEGIT_PROPERTY_OR_MEDICAL", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Salaried Professional", False, 25),
+    ("LEGIT_FAMILIAR_REMITTANCE_SURGE", COHORT_CROSS_BORDER, "INDIVIDUAL", "Overseas Remitter", False, 25),
+    ("LEGIT_DORMANT_RETURN", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Retired Pensioner", False, 20),
+    ("LEGIT_NEW_SUPPLIER_BUSINESS", COHORT_SME_COMMERCIAL, "BUSINESS", "SME Distributor", False, 25),
+    # Diverse suspicious typologies (paired with hard negatives)
     ("SUSPICIOUS_STRUCTURING_SMURFING", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Self Employed", True, 25),
     ("SUSPICIOUS_LAYERING_PASS_THROUGH", COHORT_SME_COMMERCIAL, "BUSINESS", "Consulting Trading Co", True, 25),
+    ("SUSPICIOUS_VELOCITY_BURST", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Salaried Employee", True, 20),
+    ("SUSPICIOUS_CIRCULAR_FLOW", COHORT_SME_COMMERCIAL, "BUSINESS", "Trading Shell LLC", True, 20),
+    ("SUSPICIOUS_FAN_IN", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Mule Account Holder", True, 20),
+    ("SUSPICIOUS_FAN_OUT", COHORT_SME_COMMERCIAL, "BUSINESS", "Distribution Agent", True, 20),
+    ("SUSPICIOUS_BENEFICIARY_GEO_ANOMALY", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Salaried Employee", True, 25),
+    ("SUSPICIOUS_DORMANT_ACTIVATION", COHORT_INDIVIDUAL_LOW, "INDIVIDUAL", "Dormant Holder", True, 20),
+    ("SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING", COHORT_CROSS_BORDER, "INDIVIDUAL", "Remittance Sender", True, 20),
 ]
 
 
@@ -101,6 +118,8 @@ def _generate_customer_series(
     t_start = base_dt + timedelta(days=shift_days)
     sim_days = 90
     txns: list[dict[str, Any]] = []
+    network_txns: list[dict[str, Any]] = []
+    pair_group = ""
     seq = 1
 
     def _tid() -> str:
@@ -230,6 +249,7 @@ def _generate_customer_series(
             txns.append(_make_txn(_tid(), acc, f"SMURF_SRC_{k}", acc, rng.uniform(44000, 49800), burst_base + timedelta(hours=k * 7, minutes=rng.randint(0, 50)), "credit", "CASH_DEPOSIT"))
         # Rapid foreign exit
         txns.append(_make_txn(_tid(), acc, acc, "OFFSHORE_BEN_1", rng.uniform(380000, 620000), burst_base + timedelta(days=5, hours=2), "debit", "WIRE", country="AE"))
+        pair_group = "CASH_STRUCTURING_VS_WHOLESALE"
 
     elif scenario_type == "SUSPICIOUS_LAYERING_PASS_THROUGH":
         income = float(round(rng.uniform(80000, 180000), 2))
@@ -245,8 +265,174 @@ def _generate_customer_series(
             txns.append(_make_txn(_tid(), acc, f"MULE_IN_{cust_idx}_{k}", acc, amt, in_ts, "credit", "IMPS"))
             out_ts = in_ts + timedelta(hours=1, minutes=rng.randint(15, 50))
             txns.append(_make_txn(_tid(), acc, acc, f"LAYER_OUT_{cust_idx}_{k}", amt * rng.uniform(0.92, 0.99), out_ts, "debit", "WIRE", country=rng.choice(["AE", "IR", "KY"])))
+        pair_group = "HIGH_VALUE_LAYERING_VS_PROPERTY_MEDICAL"
+
+    elif scenario_type == "FREELANCER_CONSULTANT":
+        income = float(round(rng.uniform(60000, 220000), 2))
+        clients = [f"CLIENT_{cust_idx}_{k}" for k in range(1, 5)]
+        for m in range(3):
+            for c_idx in range(rng.randint(2, 4)):
+                d = m * 30 + rng.randint(2, 26)
+                txns.append(_make_txn(_tid(), acc, rng.choice(clients), acc, rng.uniform(18000, 75000), t_start + timedelta(days=d, hours=rng.randint(10, 18)), "credit", "NEFT", purpose="CONSULTING_FEE"))
+        for _ in range(rng.randint(20, 35)):
+            d = rng.randint(0, sim_days - 1)
+            txns.append(_make_txn(_tid(), acc, acc, f"VENDOR_TOOLS_{rng.randint(1, 6)}", rng.uniform(500, 8500), t_start + timedelta(days=d, hours=rng.randint(9, 21)), "debit", rng.choice(["UPI", "CARD", "ONLINE"])))
+
+    elif scenario_type == "CASH_INTENSIVE_WHOLESALE":
+        income = float(round(rng.uniform(350000, 950000), 2))
+        pair_group = "CASH_STRUCTURING_VS_WHOLESALE"
+        suppliers = [f"MILL_SUPPLIER_{k}" for k in range(1, 5)]
+        for d in range(1, sim_days - 1, 3):
+            dep_amt = rng.uniform(45000, 165000)
+            txns.append(_make_txn(_tid(), acc, f"CASH_COUNTER_{d%3}", acc, dep_amt, t_start + timedelta(days=d, hours=rng.randint(11, 17)), "credit", "CASH_DEPOSIT", purpose="CASH_SALES"))
+            if d % 6 == 1:
+                txns.append(_make_txn(_tid(), acc, acc, rng.choice(suppliers), rng.uniform(70000, 240000), t_start + timedelta(days=d, hours=18), "debit", "RTGS", purpose="INVENTORY"))
+
+    elif scenario_type == "LEGIT_PROPERTY_OR_MEDICAL":
+        income = float(round(rng.uniform(90000, 220000), 2))
+        pair_group = "HIGH_VALUE_LAYERING_VS_PROPERTY_MEDICAL"
+        for m in range(3):
+            txns.append(_make_txn(_tid(), acc, "EMPLOYER_CORP", acc, income, t_start + timedelta(days=m * 30 + 1, hours=10), "credit", "NEFT", purpose="SALARY"))
+            txns.append(_make_txn(_tid(), acc, acc, "LANDLORD_RENT", income * 0.25, t_start + timedelta(days=m * 30 + 3, hours=11), "debit", "IMPS", purpose="RENT"))
+        for _ in range(28):
+            d = rng.randint(0, 72)
+            txns.append(_make_txn(_tid(), acc, acc, f"DAILY_SHOP_{rng.randint(1, 6)}", rng.uniform(300, 3800), t_start + timedelta(days=d, hours=rng.randint(9, 21)), "debit", "UPI"))
+        # Legitimate one-time property/medical payout funded by savings/loan without onward layering
+        ev_ts = t_start + timedelta(days=78, hours=14)
+        txns.append(_make_txn(_tid(), acc, "HOME_LOAN_BANK", acc, rng.uniform(350000, 700000), ev_ts - timedelta(days=1), "credit", "RTGS", purpose="LOAN_DISBURSEMENT"))
+        txns.append(_make_txn(_tid(), acc, acc, "APOLLO_HOSP_OR_BUILDER", rng.uniform(320000, 680000), ev_ts, "debit", "RTGS", purpose="MEDICAL_OR_PROPERTY"))
+
+    elif scenario_type == "LEGIT_FAMILIAR_REMITTANCE_SURGE":
+        income = float(round(rng.uniform(110000, 260000), 2))
+        pair_group = "FAMILIAR_REMITTANCE_VS_NEW_CORRIDOR"
+        fam_ben = f"FAMILY_BEN_{cust_idx}"
+        for m in range(3):
+            txns.append(_make_txn(_tid(), acc, "TECH_EMPLOYER", acc, income, t_start + timedelta(days=m * 30 + 1, hours=10), "credit", "NEFT", purpose="SALARY"))
+            # Regular familiar remittance INR 35k-50k to familiar country AE
+            for k in range(2):
+                txns.append(_make_txn(_tid(), acc, acc, fam_ben, rng.uniform(35000, 50000), t_start + timedelta(days=m * 30 + 5 + k * 14, hours=13), "debit", "WIRE", country="AE", purpose="FAMILY_MAINTENANCE"))
+        for _ in range(18):
+            d = rng.randint(0, 72)
+            txns.append(_make_txn(_tid(), acc, acc, f"LOCAL_UTIL_{rng.randint(1, 4)}", rng.uniform(500, 4500), t_start + timedelta(days=d, hours=rng.randint(9, 20)), "debit", "UPI"))
+        # Emergency higher amount to SAME familiar beneficiary & country AE (no burst)
+        txns.append(_make_txn(_tid(), acc, acc, fam_ben, rng.uniform(220000, 290000), t_start + timedelta(days=80, hours=15), "debit", "WIRE", country="AE", purpose="FAMILY_EMERGENCY"))
+
+    elif scenario_type == "LEGIT_DORMANT_RETURN":
+        income = float(round(rng.uniform(35000, 75000), 2))
+        pair_group = "DORMANT_RETURN_VS_ACTIVATION"
+        # Modest early history days 0..15, then dormant 60+ days, then normal modest return
+        for k in range(6):
+            txns.append(_make_txn(_tid(), acc, acc if k % 2 else "PENSION_TRUST", "GROCERY_MART" if k % 2 else acc, rng.uniform(1200, 6000) if k % 2 else income * 0.4, t_start + timedelta(days=k * 2 + 1, hours=11), "debit" if k % 2 else "credit", "UPI" if k % 2 else "NEFT"))
+        ret_ts = t_start + timedelta(days=78, hours=11)
+        txns.append(_make_txn(_tid(), acc, "PENSION_TRUST", acc, income * 0.4, ret_ts, "credit", "NEFT", purpose="PENSION"))
+        txns.append(_make_txn(_tid(), acc, acc, "GROCERY_MART", rng.uniform(1100, 3200), ret_ts + timedelta(days=2), "debit", "UPI"))
+
+    elif scenario_type == "LEGIT_NEW_SUPPLIER_BUSINESS":
+        income = float(round(rng.uniform(220000, 550000), 2))
+        pair_group = "NEW_SUPPLIER_VS_FAN_OUT"
+        for m in range(3):
+            for c in range(3):
+                txns.append(_make_txn(_tid(), acc, f"RETAIL_BUYER_{c}", acc, rng.uniform(40000, 120000), t_start + timedelta(days=m * 30 + c * 7 + 2, hours=12), "credit", "NEFT", purpose="SALES"))
+            txns.append(_make_txn(_tid(), acc, acc, "PRIMARY_SUPPLIER", rng.uniform(55000, 110000), t_start + timedelta(days=m * 30 + 18, hours=15), "debit", "NEFT", purpose="SUPPLIER_INVOICE"))
+        # Legitimate new domestic supplier on day 80 (single invoice, no rapid pass-through)
+        txns.append(_make_txn(_tid(), acc, acc, f"NEW_DOMESTIC_SUPPLIER_{cust_idx}", rng.uniform(65000, 115000), t_start + timedelta(days=80, hours=16), "debit", "NEFT", purpose="SUPPLIER_INVOICE"))
+
+    elif scenario_type == "SUSPICIOUS_VELOCITY_BURST":
+        income = float(round(rng.uniform(35000, 85000), 2))
+        for m in range(2):
+            txns.append(_make_txn(_tid(), acc, "LOCAL_EMPLOYER", acc, income, t_start + timedelta(days=m * 30 + 1, hours=10), "credit", "NEFT", purpose="SALARY"))
+        for _ in range(16):
+            d = rng.randint(0, 68)
+            txns.append(_make_txn(_tid(), acc, acc, f"LOCAL_SHOP_{rng.randint(1, 4)}", rng.uniform(300, 2000), t_start + timedelta(days=d, hours=rng.randint(10, 20)), "debit", "UPI"))
+        # Account takeover-like sudden burst at dark hours across new channels/beneficiaries
+        b_ts = t_start + timedelta(days=79, hours=1)
+        for k in range(rng.randint(9, 14)):
+            txns.append(_make_txn(_tid(), acc, acc, f"BURST_RECIP_{cust_idx}_{k}", rng.uniform(18000, 46000), b_ts + timedelta(minutes=k * 25), "debit", "IMPS"))
+
+    elif scenario_type == "SUSPICIOUS_CIRCULAR_FLOW":
+        income = float(round(rng.uniform(150000, 400000), 2))
+        for _ in range(14):
+            d = rng.randint(0, 65)
+            txns.append(_make_txn(_tid(), acc, "REGULAR_CLIENT", acc, rng.uniform(12000, 35000), t_start + timedelta(days=d, hours=12), "credit", "NEFT"))
+        c_ts = t_start + timedelta(days=77, hours=11)
+        node_b = f"SHELL_B_{cust_idx}"
+        node_c = f"SHELL_C_{cust_idx}"
+        for k in range(2):
+            base_c = c_ts + timedelta(days=k * 2)
+            amt = rng.uniform(160000, 320000)
+            t1 = _make_txn(_tid(), acc, acc, node_b, amt, base_c, "debit", "RTGS", purpose="CONSULTING")
+            t2 = _make_txn(_tid(), node_b, node_b, node_c, amt * 0.97, base_c + timedelta(hours=2), "debit", "RTGS", purpose="CONSULTING")
+            t3 = _make_txn(_tid(), acc, node_c, acc, amt * 0.94, base_c + timedelta(hours=5), "credit", "RTGS", purpose="CONSULTING")
+            txns.extend([t1, t3])
+            network_txns.extend([t1, t2, t3])
+
+    elif scenario_type == "SUSPICIOUS_FAN_IN":
+        income = float(round(rng.uniform(25000, 60000), 2))
+        for _ in range(10):
+            d = rng.randint(0, 65)
+            txns.append(_make_txn(_tid(), acc, acc, "LOCAL_MART", rng.uniform(300, 1800), t_start + timedelta(days=d, hours=14), "debit", "UPI"))
+        f_ts = t_start + timedelta(days=78, hours=10)
+        tot_in = 0.0
+        for k in range(rng.randint(8, 12)):
+            a = rng.uniform(38000, 49000)
+            tot_in += a
+            txns.append(_make_txn(_tid(), acc, f"UNREL_SENDER_{cust_idx}_{k}", acc, a, f_ts + timedelta(hours=k * 2), "credit", "IMPS"))
+        txns.append(_make_txn(_tid(), acc, acc, f"KINGPIN_OUT_{cust_idx}", tot_in * 0.95, f_ts + timedelta(hours=26), "debit", "RTGS", country="AE"))
+
+    elif scenario_type == "SUSPICIOUS_FAN_OUT":
+        income = float(round(rng.uniform(120000, 300000), 2))
+        pair_group = "NEW_SUPPLIER_VS_FAN_OUT"
+        for _ in range(12):
+            d = rng.randint(0, 65)
+            txns.append(_make_txn(_tid(), acc, "CORP_CLIENT", acc, rng.uniform(20000, 45000), t_start + timedelta(days=d, hours=12), "credit", "NEFT"))
+        f_ts = t_start + timedelta(days=78, hours=9)
+        txns.append(_make_txn(_tid(), acc, f"FUNNEL_SOURCE_{cust_idx}", acc, rng.uniform(450000, 750000), f_ts, "credit", "RTGS"))
+        for k in range(rng.randint(8, 12)):
+            txns.append(_make_txn(_tid(), acc, acc, f"MULE_OUT_{cust_idx}_{k}", rng.uniform(38000, 65000), f_ts + timedelta(hours=1 + k), "debit", "IMPS"))
+
+    elif scenario_type == "SUSPICIOUS_BENEFICIARY_GEO_ANOMALY":
+        income = float(round(rng.uniform(40000, 95000), 2))
+        pair_group = "FAMILIAR_REMITTANCE_VS_NEW_CORRIDOR"
+        for m in range(2):
+            txns.append(_make_txn(_tid(), acc, "DOMESTIC_EMPLOYER", acc, income, t_start + timedelta(days=m * 30 + 1, hours=10), "credit", "NEFT", purpose="SALARY"))
+        for _ in range(18):
+            d = rng.randint(0, 68)
+            txns.append(_make_txn(_tid(), acc, acc, f"DOMESTIC_BEN_{rng.randint(1, 4)}", rng.uniform(1200, 12000), t_start + timedelta(days=d, hours=rng.randint(10, 20)), "debit", "IMPS"))
+        # Customer B: sudden high-value transfers to brand-new foreign beneficiary & new risky country + burst
+        b_ts = t_start + timedelta(days=79, hours=2)
+        for k in range(4):
+            txns.append(_make_txn(_tid(), acc, acc, f"NEW_OFFSHORE_BEN_{cust_idx}_{k}", rng.uniform(190000, 320000), b_ts + timedelta(hours=k * 5), "debit", "WIRE", country=rng.choice(["PA", "VG", "IR"]), purpose="CONSULTING"))
+
+    elif scenario_type == "SUSPICIOUS_DORMANT_ACTIVATION":
+        income = float(round(rng.uniform(35000, 80000), 2))
+        pair_group = "DORMANT_RETURN_VS_ACTIVATION"
+        for k in range(6):
+            txns.append(_make_txn(_tid(), acc, acc, f"OLD_SHOP_{k}", rng.uniform(500, 2500), t_start + timedelta(days=k * 2 + 1, hours=12), "debit", "UPI"))
+        # Dormant 65+ days, then sudden large cross-border burst
+        b_ts = t_start + timedelta(days=79, hours=3)
+        for k in range(5):
+            txns.append(_make_txn(_tid(), acc, f"UNKNOWN_IN_{cust_idx}_{k}", acc, rng.uniform(120000, 220000), b_ts + timedelta(hours=k * 3), "credit", "IMPS"))
+            txns.append(_make_txn(_tid(), acc, acc, f"OFFSHORE_EXIT_{cust_idx}_{k}", rng.uniform(110000, 210000), b_ts + timedelta(hours=k * 3 + 1), "debit", "WIRE", country="AE"))
+
+    elif scenario_type == "SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING":
+        income = float(round(rng.uniform(110000, 240000), 2))
+        fam_ben = f"FAM_COLLUDER_{cust_idx}"
+        for m in range(3):
+            txns.append(_make_txn(_tid(), acc, "EMPLOYER_CORP", acc, income, t_start + timedelta(days=m * 30 + 1, hours=10), "credit", "NEFT", purpose="SALARY"))
+            txns.append(_make_txn(_tid(), acc, acc, fam_ben, rng.uniform(30000, 48000), t_start + timedelta(days=m * 30 + 10, hours=14), "debit", "WIRE", country="AE"))
+        # Familiar beneficiary used in rapid multi-hop layering chain
+        b_ts = t_start + timedelta(days=78, hours=10)
+        for k in range(4):
+            amt = rng.uniform(220000, 360000)
+            t1 = _make_txn(_tid(), acc, f"LAYER_SRC_{cust_idx}_{k}", acc, amt, b_ts + timedelta(hours=k * 6), "credit", "RTGS")
+            t2 = _make_txn(_tid(), acc, acc, fam_ben, amt * 0.96, b_ts + timedelta(hours=k * 6 + 1), "debit", "WIRE", country="AE")
+            t3 = _make_txn(_tid(), fam_ben, fam_ben, f"OFFSHORE_SHELL_{cust_idx}", amt * 0.94, b_ts + timedelta(hours=k * 6 + 2), "debit", "WIRE", country="KY")
+            txns.extend([t1, t2])
+            network_txns.extend([t1, t2, t3])
 
     txns.sort(key=lambda x: (x["timestamp"], x["txn_id"]))
+    all_net = list(txns) + [t for t in network_txns if t["txn_id"] not in {x["txn_id"] for x in txns}]
+    all_net.sort(key=lambda x: (x["timestamp"], x["txn_id"]))
     alert_win_start = (t_start + timedelta(days=74)).isoformat()
     return GeneratedCustomerDataset(
         customer_id=cid,
@@ -260,6 +446,8 @@ def _generate_customer_series(
         declared_income=income,
         transactions=txns,
         alert_window_start_iso=alert_win_start,
+        pair_group=pair_group,
+        network_transactions=all_net,
     )
 
 
@@ -315,11 +503,16 @@ def generate_cohort_v2_dataset(seed: int = 202612) -> dict[str, Any]:
             "cohort": c.cohort,
             "scenario_type": c.scenario_type,
             "is_suspicious": c.is_suspicious,
+            "pair_group": c.pair_group,
+            "customer_type": c.customer_type,
+            "occupation": c.occupation,
+            "declared_income": c.declared_income,
             "alert_window_start_iso": c.alert_window_start_iso,
             "X": X_c,
             "feat_dicts": feat_dicts,
             "txn_ids": txn_ids,
             "transactions": c.transactions,
+            "network_transactions": c.network_transactions or c.transactions,
         }
         splits[c.split].append(row_meta)
         total_windows += len(X_c)

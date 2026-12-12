@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T09:29:13.964534+00:00",
+  "generated_at": "2026-12-11T14:11:12.130134+00:00",
   "seed": 202612,
   "feature_schema_version": "2026.4",
   "feature_names": [
@@ -25,38 +25,51 @@
     "dormancy_gap_days",
     "burst_concentration_ratio"
   ],
-  "total_customers": 640,
-  "total_transaction_windows": 37540,
+  "total_customers": 850,
+  "total_transaction_windows": 38821,
   "cohort_window_counts": {
-    "SALARIED_RETAIL": 11869,
-    "MICRO_UPI_RETAIL": 5658,
-    "AFFLUENT_SALARIED": 2405,
-    "SEASONAL_SME_RETAIL": 5079,
-    "PAYMENT_GATEWAY_MERCHANT": 7502,
-    "CORPORATE_PAYROLL_TREASURY": 1697,
-    "IMPORT_EXPORT_TRADER": 1589,
-    "COLD_START_BENIGN": 189,
-    "SUSPICIOUS_STRUCTURING_SMURFING": 842,
-    "SUSPICIOUS_LAYERING_PASS_THROUGH": 710
+    "SALARIED_RETAIL": 9514,
+    "FREELANCER_CONSULTANT": 1429,
+    "MICRO_UPI_RETAIL": 4955,
+    "AFFLUENT_SALARIED": 2006,
+    "SEASONAL_SME_RETAIL": 3808,
+    "CASH_INTENSIVE_WHOLESALE": 1350,
+    "PAYMENT_GATEWAY_MERCHANT": 5989,
+    "CORPORATE_PAYROLL_TREASURY": 1478,
+    "IMPORT_EXPORT_TRADER": 1420,
+    "COLD_START_BENIGN": 197,
+    "LEGIT_PROPERTY_OR_MEDICAL": 900,
+    "LEGIT_FAMILIAR_REMITTANCE_SURGE": 700,
+    "LEGIT_DORMANT_RETURN": 160,
+    "LEGIT_NEW_SUPPLIER_BUSINESS": 325,
+    "SUSPICIOUS_STRUCTURING_SMURFING": 851,
+    "SUSPICIOUS_LAYERING_PASS_THROUGH": 702,
+    "SUSPICIOUS_VELOCITY_BURST": 601,
+    "SUSPICIOUS_CIRCULAR_FLOW": 360,
+    "SUSPICIOUS_FAN_IN": 413,
+    "SUSPICIOUS_FAN_OUT": 463,
+    "SUSPICIOUS_BENEFICIARY_GEO_ANOMALY": 600,
+    "SUSPICIOUS_DORMANT_ACTIVATION": 320,
+    "SUSPICIOUS_FAMILIAR_BENEFICIARY_LAYERING": 280
   },
   "splits": {
     "TRAIN": {
-      "customers": 388,
-      "benign_customers": 354,
-      "suspicious_customers": 34,
-      "transaction_windows": 22672
+      "customers": 526,
+      "benign_customers": 403,
+      "suspicious_customers": 123,
+      "transaction_windows": 23731
     },
     "VAL": {
-      "customers": 126,
-      "benign_customers": 118,
-      "suspicious_customers": 8,
-      "transaction_windows": 7460
+      "customers": 162,
+      "benign_customers": 126,
+      "suspicious_customers": 36,
+      "transaction_windows": 7577
     },
     "TEST": {
-      "customers": 126,
-      "benign_customers": 118,
-      "suspicious_customers": 8,
-      "transaction_windows": 7408
+      "customers": 162,
+      "benign_customers": 126,
+      "suspicious_customers": 36,
+      "transaction_windows": 7513
     }
   },
   "leakage_guarantees": [
